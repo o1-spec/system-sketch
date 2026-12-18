@@ -2,9 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import Link from "next/link";
+import { createUserJourneySampleBoard } from "@/data/sample-whiteboard";
 import {
   decodeSnapshotFromHash,
   parseSnapshotFile,
+  SNAPSHOT_FORMAT,
+  SNAPSHOT_VERSION,
   type PortableBoardSnapshot,
   type SnapshotErrorReason,
 } from "@/lib/snapshot-codec";
@@ -12,7 +15,12 @@ import { BoardReader } from "./BoardReader";
 
 type ViewState =
   | { status: "loading" }
-  | { status: "ready"; snapshot: PortableBoardSnapshot; sourceLabel: string }
+  | {
+      status: "ready";
+      snapshot: PortableBoardSnapshot;
+      sourceLabel: string;
+      autoStartWalkthrough: boolean;
+    }
   | { status: "error"; reason: SnapshotErrorReason; message: string };
 
 const ERROR_HEADINGS: Record<SnapshotErrorReason, string> = {
@@ -26,33 +34,62 @@ export function ViewPageClient() {
   const [state, setState] = useState<ViewState>({ status: "loading" });
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const loadFromCurrentHash = useCallback(() => {
-    const result = decodeSnapshotFromHash(window.location.hash);
-    if (result.ok) {
+  const loadFromLocation = useCallback(() => {
+    const hash = window.location.hash;
+    if (hash && hash.length > 1) {
+      const result = decodeSnapshotFromHash(hash);
+      if (result.ok) {
+        setState({
+          status: "ready",
+          snapshot: result.snapshot,
+          sourceLabel: "Shared snapshot link",
+          autoStartWalkthrough: false,
+        });
+      } else {
+        setState({
+          status: "error",
+          reason: result.reason,
+          message: result.message,
+        });
+      }
+      return;
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("sample") === "workshop") {
+      const sample = createUserJourneySampleBoard();
       setState({
         status: "ready",
-        snapshot: result.snapshot,
-        sourceLabel: "Shared snapshot link",
+        snapshot: {
+          format: SNAPSHOT_FORMAT,
+          version: SNAPSHOT_VERSION,
+          elements: sample.elements,
+          steps: sample.steps,
+        },
+        sourceLabel: "Workshop Plan · Interactive Sample",
+        autoStartWalkthrough: true,
       });
-    } else {
-      setState({
-        status: "error",
-        reason: result.reason,
-        message: result.message,
-      });
+      return;
     }
+
+    setState({
+      status: "error",
+      reason: "missing",
+      message:
+        "No board snapshot was found in this link. Open a .systemsketch file or try the interactive sample walkthrough.",
+    });
   }, []);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
-      loadFromCurrentHash();
+      loadFromLocation();
     });
-    window.addEventListener("hashchange", loadFromCurrentHash);
+    window.addEventListener("hashchange", loadFromLocation);
     return () => {
       window.cancelAnimationFrame(frame);
-      window.removeEventListener("hashchange", loadFromCurrentHash);
+      window.removeEventListener("hashchange", loadFromLocation);
     };
-  }, [loadFromCurrentHash]);
+  }, [loadFromLocation]);
 
   const handleOpenFileClick = useCallback(() => {
     fileInputRef.current?.click();
@@ -72,6 +109,7 @@ export function ViewPageClient() {
             status: "ready",
             snapshot: result.snapshot,
             sourceLabel: file.name,
+            autoStartWalkthrough: false,
           });
         } else {
           setState({
@@ -112,10 +150,11 @@ export function ViewPageClient() {
 
       {state.status === "ready" && (
         <BoardReader
-          key={`${state.sourceLabel}-${state.snapshot.elements.length}-${state.snapshot.steps.length}`}
+          key={`${state.sourceLabel}-${state.snapshot.elements.length}-${state.snapshot.steps.length}-${state.autoStartWalkthrough}`}
           elements={state.snapshot.elements}
           steps={state.snapshot.steps}
           mode="view"
+          initialWalkthroughActive={state.autoStartWalkthrough}
           sourceLabel={state.sourceLabel}
           onRequestOpenFile={handleOpenFileClick}
         />

@@ -1,0 +1,63 @@
+import type { CloudBoardRecord, PublishedBoardSnapshot } from "@/types/cloud";
+import type { GuidedStep, WhiteboardElement } from "@/types/whiteboard";
+
+export interface BoardDbRow {
+  id: string;
+  owner_id: string;
+  title: string;
+  elements: unknown;
+  steps: unknown;
+  revision: number;
+  source_local_id: string | null;
+  public_slug: string | null;
+  published_revision: number | null;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PublishedBoardDbRow {
+  slug: string;
+  title: string;
+  elements: unknown;
+  steps: unknown;
+  published_revision: number;
+  published_at: string;
+  updated_at: string;
+}
+
+export function mapBoardRow(row: BoardDbRow): CloudBoardRecord {
+  return {
+    id: row.id,
+    ownerId: row.owner_id,
+    title: row.title || "Untitled Board",
+    elements: Array.isArray(row.elements)
+      ? (row.elements as WhiteboardElement[])
+      : [],
+    steps: Array.isArray(row.steps) ? (row.steps as GuidedStep[]) : [],
+    revision: Number(row.revision) || 1,
+    sourceLocalId: row.source_local_id ?? null,
+    publicSlug: row.public_slug ?? null,
+    publishedRevision:
+      row.published_revision !== null && row.published_revision !== undefined
+        ? Number(row.published_revision)
+        : null,
+    publishedAt: row.published_at ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapPublishedRow(row: PublishedBoardDbRow): PublishedBoardSnapshot {
+  return {
+    slug: row.slug,
+    title: row.title || "Untitled Board",
+    elements: Array.isArray(row.elements)
+      ? (row.elements as WhiteboardElement[])
+      : [],
+    steps: Array.isArray(row.steps) ? (row.steps as GuidedStep[]) : [],
+    publishedRevision: Number(row.published_revision) || 1,
+    publishedAt: row.published_at,
+    updatedAt: row.updated_at,
+  };
+}

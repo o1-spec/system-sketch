@@ -344,44 +344,81 @@ export function WhiteboardElementsLayer({
         );
       })}
 
-      {/* Guided View / Preview active focus frame */}
-      {activeFocusRect && (
-        <g aria-hidden="true">
-          <rect
-            x={activeFocusRect.x}
-            y={activeFocusRect.y}
-            width={activeFocusRect.width}
-            height={activeFocusRect.height}
-            rx="6"
-            fill="#1B4DFF"
-            fillOpacity="0.035"
-            stroke="#1B4DFF"
-            strokeWidth="1.5"
-            strokeDasharray="6 4"
-          />
-          {activeStepBadge && (
-            <g transform={`translate(${activeFocusRect.x + 8}, ${activeFocusRect.y - 10})`}>
-              <rect
-                width="34"
-                height="18"
-                rx="3"
-                fill="#1B4DFF"
-              />
-              <text
-                x="17"
-                y="12.5"
-                textAnchor="middle"
-                fill="#FFFFFF"
-                fontSize="10"
-                fontWeight="500"
-                className="font-mono select-none"
-              >
-                {activeStepBadge}
-              </text>
-            </g>
-          )}
-        </g>
-      )}
+      {/* Guided View / Preview active focus frame with architectural viewfinder brackets */}
+      {activeFocusRect && (() => {
+        const { x, y, width, height } = activeFocusRect;
+        const c = Math.min(18, width * 0.2, height * 0.2);
+        return (
+          <g aria-hidden="true">
+            <rect
+              x={x}
+              y={y}
+              width={width}
+              height={height}
+              rx="6"
+              fill="#1B4DFF"
+              fillOpacity="0.035"
+              stroke="#1B4DFF"
+              strokeWidth="1.4"
+              strokeDasharray="6 4"
+            />
+            {/* Crisp camera viewfinder corner brackets */}
+            <path
+              d={`M ${x} ${y + c} L ${x} ${y} L ${x + c} ${y}`}
+              fill="none"
+              stroke="#1B4DFF"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d={`M ${x + width - c} ${y} L ${x + width} ${y} L ${x + width} ${y + c}`}
+              fill="none"
+              stroke="#1B4DFF"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d={`M ${x} ${y + height - c} L ${x} ${y + height} L ${x + c} ${y + height}`}
+              fill="none"
+              stroke="#1B4DFF"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d={`M ${x + width - c} ${y + height} L ${x + width} ${y + height} L ${x + width} ${y + height - c}`}
+              fill="none"
+              stroke="#1B4DFF"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {activeStepBadge && (
+              <g transform={`translate(${x + 10}, ${y - 10})`}>
+                <rect
+                  width={Math.max(activeStepBadge.length * 7 + 16, 36)}
+                  height="19"
+                  rx="3"
+                  fill="#1B4DFF"
+                />
+                <text
+                  x={Math.max(activeStepBadge.length * 7 + 16, 36) / 2}
+                  y="13"
+                  textAnchor="middle"
+                  fill="#FFFFFF"
+                  fontSize="10"
+                  fontWeight="500"
+                  className="font-mono select-none"
+                >
+                  {activeStepBadge}
+                </text>
+              </g>
+            )}
+          </g>
+        );
+      })()}
     </g>
   );
 }

@@ -67,6 +67,12 @@ export function BoardReader({
   const panStateRef = useRef<{ startClient: Point; startCamera: Camera } | null>(
     null
   );
+  const activePointersRef = useRef<Map<number, Point>>(new Map());
+  const pinchStartRef = useRef<{
+    distance: number;
+    midpoint: Point;
+    startCamera: Camera;
+  } | null>(null);
   const hasInitializedCameraRef = useRef(false);
 
   const fullBoardBounds = useMemo(
@@ -262,11 +268,29 @@ export function BoardReader({
     onExitPreview,
   ]);
 
-  // Pointer pan & wheel pan/zoom
+  // Pointer pan & two-finger touch pinch-to-zoom
   const handlePointerDown = useCallback(
     (event: ReactPointerEvent<SVGSVGElement>) => {
       cameraAnimRef.current?.stop();
       event.currentTarget.setPointerCapture(event.pointerId);
+      activePointersRef.current.set(event.pointerId, {
+        x: event.clientX,
+        y: event.clientY,
+      });
+
+      if (activePointersRef.current.size === 2) {
+        const pts = Array.from(activePointersRef.current.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+        pinchStartRef.current = {
+          distance: Math.max(dist, 1),
+          midpoint: mid,
+          startCamera: { ...cameraRef.current },
+        };
+        panStateRef.current = null;
+        return;
+      }
+
       panStateRef.current = {
         startClient: { x: event.clientX, y: event.clientY },
         startCamera: { ...cameraRef.current },
@@ -277,6 +301,43 @@ export function BoardReader({
 
   const handlePointerMove = useCallback(
     (event: ReactPointerEvent<SVGSVGElement>) => {
+      if (activePointersRef.current.has(event.pointerId)) {
+        activePointersRef.current.set(event.pointerId, {
+          x: event.clientX,
+          y: event.clientY,
+        });
+      }
+
+      if (activePointersRef.current.size === 2 && pinchStartRef.current) {
+        const pts = Array.from(activePointersRef.current.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+        const rect = canvasBoxRef.current?.getBoundingClientRect();
+        if (!rect) return;
+
+        const { distance: startDist, midpoint: startMid, startCamera } =
+          pinchStartRef.current;
+        const scale = dist / startDist;
+        const nextZoom = Math.min(2.6, Math.max(0.2, startCamera.zoom * scale));
+
+        const startRelX = startMid.x - rect.left;
+        const startRelY = startMid.y - rect.top;
+        const curRelX = mid.x - rect.left;
+        const curRelY = mid.y - rect.top;
+
+        const worldX = (startRelX - startCamera.x) / startCamera.zoom;
+        const worldY = (startRelY - startCamera.y) / startCamera.zoom;
+
+        const next: Camera = {
+          x: curRelX - worldX * nextZoom,
+          y: curRelY - worldY * nextZoom,
+          zoom: nextZoom,
+        };
+        cameraRef.current = next;
+        setCamera(next);
+        return;
+      }
+
       const pan = panStateRef.current;
       if (!pan) return;
       const next: Camera = {
@@ -292,7 +353,13 @@ export function BoardReader({
 
   const handlePointerUp = useCallback(
     (event: ReactPointerEvent<SVGSVGElement>) => {
-      panStateRef.current = null;
+      activePointersRef.current.delete(event.pointerId);
+      if (activePointersRef.current.size < 2) {
+        pinchStartRef.current = null;
+      }
+      if (activePointersRef.current.size === 0) {
+        panStateRef.current = null;
+      }
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
         event.currentTarget.releasePointerCapture(event.pointerId);
       }
@@ -448,6 +515,7 @@ export function BoardReader({
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
           onWheel={handleWheel}
           className="block h-full w-full cursor-grab touch-none select-none active:cursor-grabbing"
           role="img"
@@ -495,6 +563,14 @@ export function BoardReader({
             />
           </g>
         </svg>
+
+        {elements.length === 0 && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
+            <p className="rounded-sm border border-rule-strong bg-paper/90 px-3.5 py-2 font-mono text-xs text-ink-subtle">
+              This board snapshot is blank.
+            </p>
+          </div>
+        )}
 
         {/* Compact pan/zoom/fit controls */}
         <div
@@ -556,7 +632,7 @@ export function BoardReader({
                 </div>
 
                 {activeStep.caption ? (
-                  <p className="text-sm leading-relaxed text-ink-muted sm:text-[15px]">
+                  <p className="max-h-24 overflow-y-auto text-sm leading-relaxed text-ink-muted sm:max-h-28 sm:text-[15px]">
                     {activeStep.caption}
                   </p>
                 ) : (

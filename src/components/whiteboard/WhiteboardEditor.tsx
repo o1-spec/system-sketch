@@ -10,6 +10,7 @@ import {
   type WheelEvent as ReactWheelEvent,
 } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { animate, AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { createUserJourneySampleBoard } from "@/data/sample-whiteboard";
 import {
@@ -17,6 +18,13 @@ import {
   migrateLegacyBoardIfNeeded,
   saveBoard,
 } from "@/lib/boards-storage";
+import {
+  clearPendingCloudEdit,
+  readPendingCloudEdit,
+  writePendingCloudEdit,
+} from "@/lib/cloud-pending";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import type { CloudBoardRecord } from "@/types/cloud";
 import {
   computeCameraForRect,
   createId,
@@ -44,9 +52,13 @@ import {
   WhiteboardElementsLayer,
   useWhiteboardIdPrefix,
 } from "./WhiteboardElementsLayer";
+import { AccountMenu } from "@/components/auth/AccountMenu";
+import { ToastBanner } from "@/components/ui/ToastBanner";
 import { BoardReader } from "./BoardReader";
-import { ShareBoardDialog } from "./ShareBoardDialog";
+import { ShareBoardDialog, type CloudPublishProps } from "./ShareBoardDialog";
 import { useWhiteboardHistory, type BoardState } from "./useWhiteboardHistory";
+
+type CloudSaveStatus = "saved" | "saving" | "failed" | "conflict";
 
 const EMPTY_BOARD: BoardState = { elements: [], steps: [] };
 
@@ -180,9 +192,16 @@ function ToolIcon({ tool }: { tool: WhiteboardTool }) {
 
 interface WhiteboardEditorProps {
   boardId: string;
+  storageMode?: "local" | "cloud";
+  initialOpenPublish?: boolean;
 }
 
-export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
+export function WhiteboardEditor({
+  boardId,
+  storageMode = "local",
+  initialOpenPublish = false,
+}: WhiteboardEditorProps) {
+  const router = useRouter();
   const prefersReducedMotion = Boolean(useReducedMotion());
   const idPrefix = useWhiteboardIdPrefix();
 
@@ -200,8 +219,27 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
 
   const [isHydrated, setIsHydrated] = useState(false);
   const [boardMissing, setBoardMissing] = useState(false);
+  const [boardLoadError, setBoardLoadError] = useState<string | null>(null);
   const [boardTitle, setBoardTitle] = useState("Untitled Board");
   const boardCreatedAtRef = useRef<string>(new Date().toISOString());
+
+  // Cloud state (used when storageMode === "cloud")
+  const [isSignedIn, setIsSignedIn] = useState(storageMode === "cloud");
+  const [cloudRevision, setCloudRevision] = useState<number>(1);
+  const [publicSlug, setPublicSlug] = useState<string | null>(null);
+  const [publishedRevision, setPublishedRevision] = useState<number | null>(null);
+  const [cloudSaveStatus, setCloudSaveStatus] = useState<CloudSaveStatus>("saved");
+  const [cloudSaveError, setCloudSaveError] = useState<string | null>(null);
+  const [conflictInfo, setConflictInfo] = useState<{
+    serverRevision: number;
+    serverUpdatedAt: string;
+  } | null>(null);
+  const [savingConflictCopy, setSavingConflictCopy] = useState(false);
+
+  const cloudRevisionRef = useRef<number>(1);
+  const lastSavedSignatureRef = useRef<string>("");
+  const boardTitleRef = useRef<string>(boardTitle);
+  const isSavingCloudRef = useRef<boolean>(false);
   const [tool, setTool] = useState<WhiteboardTool>("select");
   const [activeColor, setActiveColor] = useState<ElementStrokeColor>("ink");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -215,7 +253,14 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
   const [isPreviewing, setIsPreviewing] = useState(false);
   const [previewStepIndex, setPreviewStepIndex] = useState(0);
   const [activeAuthorStepId, setActiveAuthorStepId] = useState<string | null>(null);
-  const [shareOpen, setShareOpen] = useState(false);
+  const [pendingStepDraft, setPendingStepDraft] = useState<{
+    focus: Rect;
+    title: string;
+    caption: string;
+  } | null>(null);
+  const [reframingStepId, setReframingStepId] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState(initialOpenPublish);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Camera & viewport
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -231,6 +276,28 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
   useEffect(() => {
     boardRef.current = board;
   }, [board]);
+
+  useEffect(() => {
+    boardTitleRef.current = boardTitle;
+  }, [boardTitle]);
+
+  useEffect(() => {
+    cloudRevisionRef.current = cloudRevision;
+  }, [cloudRevision]);
+
+  // Check signed-in status on local boards so Share dialog can offer "Save to account & publish"
+  useEffect(() => {
+    if (storageMode !== "local") return;
+    const supabase = createSupabaseBrowserClient();
+    if (!supabase) return;
+    let active = true;
+    supabase.auth.getUser().then(({ data }) => {
+      if (active) setIsSignedIn(Boolean(data.user));
+    });
+    return () => {
+      active = false;
+    };
+  }, [storageMode]);
 
   useEffect(() => {
     cameraRef.current = camera;
@@ -300,46 +367,438 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
     fitRectToView(bounds, false, 72);
   }, [animateCameraTo, fitRectToView]);
 
-  // Restore this specific board from localStorage on mount
+  const makeSignature = useCallback(
+    (title: string, state: BoardState) =>
+      JSON.stringify({
+        title: title.trim() || "Untitled Board",
+        elements: state.elements,
+        steps: state.steps,
+      }),
+    []
+  );
+
+  // Restore this specific board from localStorage or cloud API on mount
   useEffect(() => {
-    const frame = window.requestAnimationFrame(() => {
-      migrateLegacyBoardIfNeeded();
-      const record = getBoard(boardId);
-      if (!record) {
-        setBoardMissing(true);
+    let cancelled = false;
+
+    if (storageMode === "local") {
+      const frame = window.requestAnimationFrame(() => {
+        if (cancelled) return;
+        if (window.innerWidth < 900) {
+          setGuidedOpen(false);
+        }
+        migrateLegacyBoardIfNeeded();
+        const record = getBoard(boardId);
+        if (!record) {
+          setBoardMissing(true);
+          setIsHydrated(true);
+          return;
+        }
+
+        setBoardMissing(false);
+        setBoardTitle(record.title);
+        boardCreatedAtRef.current = record.createdAt;
+        reset({ elements: record.elements, steps: record.steps });
+
+        if (record.elements.length > 0) {
+          const bounds = getSelectionBounds(record.elements);
+          if (bounds) {
+            window.requestAnimationFrame(() => fitRectToView(bounds, true, 72));
+          }
+        }
         setIsHydrated(true);
-        return;
+      });
+      return () => {
+        cancelled = true;
+        window.cancelAnimationFrame(frame);
+      };
+    }
+
+    // Cloud board hydration
+    async function loadCloudBoard() {
+      if (typeof window !== "undefined" && window.innerWidth < 900) {
+        setGuidedOpen(false);
       }
+      try {
+        const res = await fetch(`/api/boards/${encodeURIComponent(boardId)}`, {
+          cache: "no-store",
+        });
+        if (cancelled) return;
 
-      setBoardMissing(false);
-      setBoardTitle(record.title);
-      boardCreatedAtRef.current = record.createdAt;
-      reset({ elements: record.elements, steps: record.steps });
+        if (res.status === 401) {
+          router.replace(
+            `/auth/sign-in?next=${encodeURIComponent(`/editor/cloud/${boardId}`)}`
+          );
+          return;
+        }
+        if (res.status === 404) {
+          setBoardMissing(true);
+          setIsHydrated(true);
+          return;
+        }
+        if (!res.ok) {
+          const payload = (await res.json().catch(() => null)) as {
+            error?: string;
+          } | null;
+          setBoardLoadError(payload?.error || "Could not load this cloud board.");
+          setIsHydrated(true);
+          return;
+        }
 
-      if (record.elements.length > 0) {
-        const bounds = getSelectionBounds(record.elements);
-        if (bounds) {
-          window.requestAnimationFrame(() => fitRectToView(bounds, true, 72));
+        const { board: cloud } = (await res.json()) as {
+          board: CloudBoardRecord;
+        };
+        if (cancelled) return;
+
+        setBoardMissing(false);
+        setBoardLoadError(null);
+        setCloudRevision(cloud.revision);
+        cloudRevisionRef.current = cloud.revision;
+        setPublicSlug(cloud.publicSlug);
+        setPublishedRevision(cloud.publishedRevision);
+        boardCreatedAtRef.current = cloud.createdAt;
+        lastSavedSignatureRef.current = makeSignature(cloud.title, {
+          elements: cloud.elements,
+          steps: cloud.steps,
+        });
+
+        // Recover unsaved pending edits if a previous save failed or the tab reloaded mid-save
+        const pending = readPendingCloudEdit(boardId);
+        if (pending) {
+          setBoardTitle(pending.title);
+          reset({ elements: pending.elements, steps: pending.steps });
+          if (pending.baseRevision !== cloud.revision) {
+            setConflictInfo({
+              serverRevision: cloud.revision,
+              serverUpdatedAt: cloud.updatedAt,
+            });
+            setCloudSaveStatus("conflict");
+          } else {
+            setCloudSaveStatus("failed");
+            setCloudSaveError(
+              "Recovered unsaved edits from this device. Click Retry to save to the cloud."
+            );
+          }
+          const bounds = getSelectionBounds(pending.elements);
+          if (bounds) {
+            window.requestAnimationFrame(() => fitRectToView(bounds, true, 72));
+          }
+        } else {
+          setBoardTitle(cloud.title);
+          reset({ elements: cloud.elements, steps: cloud.steps });
+          setCloudSaveStatus("saved");
+          const bounds = getSelectionBounds(cloud.elements);
+          if (bounds) {
+            window.requestAnimationFrame(() => fitRectToView(bounds, true, 72));
+          }
+        }
+
+        setIsHydrated(true);
+      } catch {
+        if (!cancelled) {
+          setBoardLoadError("Network error while loading this cloud board.");
+          setIsHydrated(true);
         }
       }
-      setIsHydrated(true);
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [boardId, reset, fitRectToView]);
+    }
 
-  // Autosave this board's elements, steps, and title to its own localStorage record
+    loadCloudBoard();
+    return () => {
+      cancelled = true;
+    };
+  }, [boardId, storageMode, reset, fitRectToView, makeSignature, router]);
+
+  // Cloud draft save helper with optimistic concurrency and pending-edit recovery
+  const flushCloudSave = useCallback(async (): Promise<boolean> => {
+    if (storageMode !== "cloud" || !isHydrated || boardMissing) return true;
+    if (conflictInfo) return false;
+
+    const currentTitle = boardTitleRef.current.trim() || "Untitled Board";
+    const currentBoard = boardRef.current;
+    const sig = makeSignature(currentTitle, currentBoard);
+
+    if (sig === lastSavedSignatureRef.current && cloudSaveStatus === "saved") {
+      clearPendingCloudEdit(boardId);
+      return true;
+    }
+
+    if (isSavingCloudRef.current) return false;
+    isSavingCloudRef.current = true;
+    setCloudSaveStatus("saving");
+    setCloudSaveError(null);
+
+    // Mirror pending edits locally so they survive a failed request or reload
+    writePendingCloudEdit({
+      boardId,
+      baseRevision: cloudRevisionRef.current,
+      title: currentTitle,
+      elements: currentBoard.elements,
+      steps: currentBoard.steps,
+      savedAt: new Date().toISOString(),
+    });
+
+    try {
+      const res = await fetch(`/api/boards/${encodeURIComponent(boardId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          expectedRevision: cloudRevisionRef.current,
+          title: currentTitle,
+          elements: currentBoard.elements,
+          steps: currentBoard.steps,
+        }),
+      });
+
+      if (res.status === 409) {
+        const data = (await res.json().catch(() => ({}))) as {
+          serverRevision?: number;
+          serverUpdatedAt?: string;
+        };
+        setConflictInfo({
+          serverRevision: data.serverRevision ?? cloudRevisionRef.current + 1,
+          serverUpdatedAt: data.serverUpdatedAt ?? new Date().toISOString(),
+        });
+        setCloudSaveStatus("conflict");
+        return false;
+      }
+
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        setCloudSaveStatus("failed");
+        setCloudSaveError(data.error || "Could not save changes to the cloud.");
+        return false;
+      }
+
+      const updated = (await res.json()) as {
+        revision: number;
+        publicSlug: string | null;
+        publishedRevision: number | null;
+      };
+      cloudRevisionRef.current = updated.revision;
+      setCloudRevision(updated.revision);
+      setPublicSlug(updated.publicSlug);
+      setPublishedRevision(updated.publishedRevision);
+      lastSavedSignatureRef.current = sig;
+
+      // Clear recovery buffer only if no newer edits arrived during the request
+      const latestSig = makeSignature(boardTitleRef.current, boardRef.current);
+      if (latestSig === sig) {
+        clearPendingCloudEdit(boardId);
+        setCloudSaveStatus("saved");
+      }
+      return true;
+    } catch {
+      setCloudSaveStatus("failed");
+      setCloudSaveError("Network error. Your edits are kept on this device.");
+      return false;
+    } finally {
+      isSavingCloudRef.current = false;
+    }
+  }, [
+    storageMode,
+    isHydrated,
+    boardMissing,
+    conflictInfo,
+    boardId,
+    makeSignature,
+    cloudSaveStatus,
+  ]);
+
+  // Local autosave (guest boards) OR debounced cloud autosave (account boards)
   useEffect(() => {
-    if (!isHydrated || boardMissing) return;
-    saveBoard({
-      version: 1,
-      id: boardId,
+    if (!isHydrated || boardMissing || boardLoadError) return;
+
+    if (storageMode === "local") {
+      saveBoard({
+        version: 1,
+        id: boardId,
+        title: boardTitle.trim() || "Untitled Board",
+        elements: board.elements,
+        steps: board.steps,
+        createdAt: boardCreatedAtRef.current,
+        updatedAt: new Date().toISOString(),
+      });
+      return;
+    }
+
+    if (conflictInfo) return;
+
+    const sig = makeSignature(boardTitle, board);
+    if (sig === lastSavedSignatureRef.current) return;
+
+    writePendingCloudEdit({
+      boardId,
+      baseRevision: cloudRevisionRef.current,
       title: boardTitle.trim() || "Untitled Board",
       elements: board.elements,
       steps: board.steps,
+      savedAt: new Date().toISOString(),
+    });
+
+    const timer = window.setTimeout(() => {
+      void flushCloudSave();
+    }, 850);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    storageMode,
+    boardId,
+    boardTitle,
+    board,
+    isHydrated,
+    boardMissing,
+    boardLoadError,
+    conflictInfo,
+    makeSignature,
+    flushCloudSave,
+  ]);
+
+  const handleSaveConflictAsCopy = useCallback(async () => {
+    setSavingConflictCopy(true);
+    try {
+      const copyTitle = `${boardTitleRef.current.trim() || "Untitled Board"} (My edits)`;
+      const res = await fetch("/api/boards", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: copyTitle,
+          elements: boardRef.current.elements,
+          steps: boardRef.current.steps,
+        }),
+      });
+      if (!res.ok) {
+        setCloudSaveError("Could not save a copy right now. Please try again.");
+        return;
+      }
+      const { board: created } = (await res.json()) as {
+        board: CloudBoardRecord;
+      };
+      clearPendingCloudEdit(boardId);
+      router.push(`/editor/cloud/${created.id}`);
+    } catch {
+      setCloudSaveError("Network error while saving your copy.");
+    } finally {
+      setSavingConflictCopy(false);
+    }
+  }, [boardId, router]);
+
+  const handleReloadLatestServerVersion = useCallback(async () => {
+    clearPendingCloudEdit(boardId);
+    setConflictInfo(null);
+    setCloudSaveError(null);
+    try {
+      const res = await fetch(`/api/boards/${encodeURIComponent(boardId)}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const { board: cloud } = (await res.json()) as { board: CloudBoardRecord };
+      cloudRevisionRef.current = cloud.revision;
+      setCloudRevision(cloud.revision);
+      setPublicSlug(cloud.publicSlug);
+      setPublishedRevision(cloud.publishedRevision);
+      setBoardTitle(cloud.title);
+      reset({ elements: cloud.elements, steps: cloud.steps });
+      lastSavedSignatureRef.current = makeSignature(cloud.title, {
+        elements: cloud.elements,
+        steps: cloud.steps,
+      });
+      setCloudSaveStatus("saved");
+    } catch {
+      setCloudSaveError("Could not reload latest board version.");
+    }
+  }, [boardId, reset, makeSignature]);
+
+  const handlePublishCloudBoard = useCallback(async (): Promise<{
+    ok: boolean;
+    error?: string;
+  }> => {
+    const saved = await flushCloudSave();
+    if (!saved) {
+      return {
+        ok: false,
+        error: conflictInfo
+          ? "Resolve the revision conflict before publishing."
+          : "Save your latest draft changes before publishing.",
+      };
+    }
+
+    try {
+      const res = await fetch(
+        `/api/boards/${encodeURIComponent(boardId)}/publish`,
+        { method: "POST" }
+      );
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        return {
+          ok: false,
+          error: data.error || "Failed to publish snapshot.",
+        };
+      }
+      const data = (await res.json()) as {
+        publicSlug: string;
+        publishedRevision: number;
+      };
+      setPublicSlug(data.publicSlug);
+      setPublishedRevision(data.publishedRevision);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "Network error while publishing." };
+    }
+  }, [boardId, flushCloudSave, conflictInfo]);
+
+  const handleUnpublishCloudBoard = useCallback(async (): Promise<{
+    ok: boolean;
+    error?: string;
+  }> => {
+    try {
+      const res = await fetch(
+        `/api/boards/${encodeURIComponent(boardId)}/publish`,
+        { method: "DELETE" }
+      );
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        return {
+          ok: false,
+          error: data.error || "Failed to unpublish board.",
+        };
+      }
+      setPublishedRevision(null);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "Network error while unpublishing." };
+    }
+  }, [boardId]);
+
+  const handlePrepareGuestPublish = useCallback(() => {
+    if (storageMode !== "local") return;
+    saveBoard({
+      version: 1,
+      id: boardId,
+      title: boardTitleRef.current.trim() || "Untitled Board",
+      elements: boardRef.current.elements,
+      steps: boardRef.current.steps,
       createdAt: boardCreatedAtRef.current,
       updatedAt: new Date().toISOString(),
     });
-  }, [boardId, boardTitle, board, isHydrated, boardMissing]);
+  }, [storageMode, boardId]);
+
+  const handleImportLocalAndPublish = useCallback(async () => {
+    if (storageMode !== "local") return;
+    handlePrepareGuestPublish();
+    const res = await fetch("/api/boards", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: boardTitleRef.current.trim() || "Untitled Board",
+        elements: boardRef.current.elements,
+        steps: boardRef.current.steps,
+        sourceLocalId: boardId,
+      }),
+    });
+    if (!res.ok) throw new Error("Import failed");
+    const { board: cloud } = (await res.json()) as { board: CloudBoardRecord };
+    router.push(`/editor/cloud/${cloud.id}?openPublish=1`);
+  }, [storageMode, boardId, handlePrepareGuestPublish, router]);
 
   const screenToWorld = useCallback((clientX: number, clientY: number): Point => {
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -432,22 +891,22 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
     setSelectedIds(new Set());
   }, [selectedIds, commit]);
 
-  // Guided View actions
-  const addGuidedStep = useCallback(
-    (explicitFocus?: Rect) => {
-      let focus: Rect | null = explicitFocus ?? null;
-
-      if (!focus && draftFrameRect && draftFrameRect.width > 16 && draftFrameRect.height > 16) {
-        focus = { ...draftFrameRect };
+  // Guided View actions: frame a shot before saving, or reframe an existing step
+  const computeFocusFromSelectionOrView = useCallback(
+    (explicitFocus?: Rect): Rect => {
+      if (explicitFocus && explicitFocus.width > 16 && explicitFocus.height > 16) {
+        return { ...explicitFocus };
       }
-
-      if (!focus && selectedIds.size > 0) {
+      if (draftFrameRect && draftFrameRect.width > 16 && draftFrameRect.height > 16) {
+        return { ...draftFrameRect };
+      }
+      if (selectedIds.size > 0) {
         const chosen = boardRef.current.elements.filter((el) =>
           selectedIds.has(el.id)
         );
         const bounds = getSelectionBounds(chosen, boardRef.current.elements);
         if (bounds) {
-          focus = {
+          return {
             x: bounds.x - 28,
             y: bounds.y - 28,
             width: bounds.width + 56,
@@ -455,37 +914,77 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
           };
         }
       }
+      const cam = cameraRef.current;
+      const pad = 44;
+      return {
+        x: (pad - cam.x) / cam.zoom,
+        y: (pad - cam.y) / cam.zoom,
+        width: Math.max((viewport.width - pad * 2) / cam.zoom, 200),
+        height: Math.max((viewport.height - pad * 2) / cam.zoom, 160),
+      };
+    },
+    [draftFrameRect, selectedIds, viewport.width, viewport.height]
+  );
 
-      if (!focus) {
-        const cam = cameraRef.current;
-        const pad = 40;
-        focus = {
-          x: (pad - cam.x) / cam.zoom,
-          y: (pad - cam.y) / cam.zoom,
-          width: Math.max((viewport.width - pad * 2) / cam.zoom, 200),
-          height: Math.max((viewport.height - pad * 2) / cam.zoom, 160),
-        };
-      }
-
+  const openStepDraft = useCallback(
+    (explicitFocus?: Rect) => {
+      const focus = computeFocusFromSelectionOrView(explicitFocus);
       const nextStepNumber = boardRef.current.steps.length + 1;
-      const newStep: GuidedStep = {
-        id: createId("step"),
+      setPendingStepDraft({
+        focus,
         title: `Step ${nextStepNumber}`,
         caption: "",
-        focus,
-      };
-
-      commit((prev) => ({
-        ...prev,
-        steps: [...prev.steps, newStep],
-      }));
+      });
+      setReframingStepId(null);
+      setActiveAuthorStepId(null);
       setDraftFrameRect(null);
-      setActiveAuthorStepId(newStep.id);
       setGuidedOpen(true);
       setTool("select");
+      fitRectToView(focus, false, 72);
     },
-    [commit, draftFrameRect, selectedIds, viewport.width, viewport.height]
+    [computeFocusFromSelectionOrView, fitRectToView]
   );
+
+  const savePendingStepDraft = useCallback(() => {
+    if (!pendingStepDraft) return;
+    const newStep: GuidedStep = {
+      id: createId("step"),
+      title: pendingStepDraft.title.trim() || `Step ${boardRef.current.steps.length + 1}`,
+      caption: pendingStepDraft.caption.trim(),
+      focus: pendingStepDraft.focus,
+    };
+    commit((prev) => ({
+      ...prev,
+      steps: [...prev.steps, newStep],
+    }));
+    setPendingStepDraft(null);
+    setActiveAuthorStepId(newStep.id);
+  }, [commit, pendingStepDraft]);
+
+  const applyReframeToStep = useCallback(
+    (stepId: string, explicitFocus?: Rect) => {
+      const focus = computeFocusFromSelectionOrView(explicitFocus);
+      commit((prev) => ({
+        ...prev,
+        steps: prev.steps.map((s) =>
+          s.id === stepId ? { ...s, focus } : s
+        ),
+      }));
+      setReframingStepId(null);
+      setDraftFrameRect(null);
+      setActiveAuthorStepId(stepId);
+      setTool("select");
+      fitRectToView(focus, false, 72);
+    },
+    [commit, computeFocusFromSelectionOrView, fitRectToView]
+  );
+
+  const startReframingStep = useCallback((step: GuidedStep) => {
+    setPendingStepDraft(null);
+    setReframingStepId(step.id);
+    setActiveAuthorStepId(step.id);
+    setTool("frame");
+  }, []);
 
   const moveStep = useCallback(
     (index: number, direction: -1 | 1) => {
@@ -1054,7 +1553,11 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
 
       if (state.kind === "frame") {
         if (draftFrameRect && draftFrameRect.width > 24 && draftFrameRect.height > 24) {
-          addGuidedStep(draftFrameRect);
+          if (reframingStepId) {
+            applyReframeToStep(reframingStepId, draftFrameRect);
+          } else {
+            openStepDraft(draftFrameRect);
+          }
         } else {
           setDraftFrameRect(null);
           setTool("select");
@@ -1125,7 +1628,15 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
         commitWithBase(state.baseBoard, boardRef.current);
       }
     },
-    [marqueeRect, draftFrameRect, addGuidedStep, commitWithBase, setLive]
+    [
+      marqueeRect,
+      draftFrameRect,
+      reframingStepId,
+      applyReframeToStep,
+      openStepDraft,
+      commitWithBase,
+      setLive,
+    ]
   );
 
   // Start resize from handle
@@ -1242,11 +1753,20 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
     ? board.steps.find((s) => s.id === activeAuthorStepId) ?? null
     : null;
 
-  const displayedFocusRect = activeAuthorStep?.focus ?? draftFrameRect;
+  const reframingStep = reframingStepId
+    ? board.steps.find((s) => s.id === reframingStepId) ?? null
+    : null;
 
-  const displayedStepBadge = activeAuthorStep
-    ? `0${board.steps.findIndex((s) => s.id === activeAuthorStep.id) + 1}`
-    : undefined;
+  const displayedFocusRect =
+    draftFrameRect ?? pendingStepDraft?.focus ?? activeAuthorStep?.focus ?? null;
+
+  const displayedStepBadge = pendingStepDraft
+    ? "NEW SHOT"
+    : reframingStep
+      ? "REFRAME"
+      : activeAuthorStep
+        ? `0${board.steps.findIndex((s) => s.id === activeAuthorStep.id) + 1}`
+        : undefined;
 
   const canvasCursorClass = isPreviewing
     ? "cursor-default"
@@ -1257,6 +1777,61 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
         : tool === "select"
           ? "cursor-default"
           : "cursor-crosshair";
+
+  const hasPendingCloudEdits =
+    storageMode === "cloud" &&
+    (cloudSaveStatus === "saving" ||
+      cloudSaveStatus === "failed" ||
+      cloudSaveStatus === "conflict");
+
+  const hasUnpublishedChanges =
+    storageMode === "cloud" &&
+    publishedRevision !== null &&
+    (cloudRevision > publishedRevision || hasPendingCloudEdits);
+
+  const cloudPublishProps: CloudPublishProps | undefined =
+    storageMode === "cloud"
+      ? {
+          boardId,
+          publicSlug,
+          publishedRevision,
+          currentRevision: cloudRevision,
+          hasPendingLocalEdits: hasPendingCloudEdits,
+          onPublish: handlePublishCloudBoard,
+          onUnpublish: handleUnpublishCloudBoard,
+        }
+      : undefined;
+
+  if (boardLoadError) {
+    return (
+      <div className="flex min-h-dvh w-full flex-col items-center justify-center bg-paper px-5 text-ink">
+        <div className="w-full max-w-md rounded-md border border-rule-strong bg-sheet p-6">
+          <p className="font-mono text-[10.5px] tracking-[0.12em] text-cobalt uppercase">
+            Cloud board error
+          </p>
+          <h1 className="mt-2 font-display text-xl font-semibold text-ink">
+            Couldn’t open this board
+          </h1>
+          <p className="mt-2 text-sm text-ink-muted">{boardLoadError}</p>
+          <div className="mt-5 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="inline-flex h-10 cursor-pointer items-center rounded-sm bg-cobalt px-4 text-sm font-medium text-white hover:bg-cobalt-deep"
+            >
+              Retry
+            </button>
+            <Link
+              href="/boards"
+              className="inline-flex h-10 items-center rounded-sm border border-rule-strong bg-paper px-4 text-sm font-medium text-ink hover:border-ink"
+            >
+              My Boards
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (boardMissing) {
     return (
@@ -1465,18 +2040,105 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
             onClick={() => setShareOpen(true)}
             className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-sm bg-cobalt px-3 text-xs font-medium text-white transition-colors hover:bg-cobalt-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
           >
-            <span>Share</span>
+            <span>{storageMode === "cloud" ? "Publish" : "Publish"}</span>
+            {hasUnpublishedChanges && (
+              <span
+                aria-label="Unpublished changes"
+                className="h-1.5 w-1.5 rounded-full bg-white"
+              />
+            )}
           </button>
 
-          <div
-            className="hidden items-center gap-1.5 pl-1 font-mono text-[10px] text-ink-subtle md:flex"
-            aria-live="polite"
-          >
-            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-cobalt/80" />
-            <span>Saved on this device</span>
-          </div>
+          {storageMode === "cloud" ? (
+            <div
+              className="flex items-center gap-1.5 pl-1 font-mono text-[10px] text-ink-subtle"
+              aria-live="polite"
+            >
+              {cloudSaveStatus === "saving" && <span>Saving…</span>}
+              {cloudSaveStatus === "saved" && (
+                <span className="hidden items-center gap-1.5 md:inline-flex">
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 rounded-full bg-cobalt/80"
+                  />
+                  <span>Saved</span>
+                </span>
+              )}
+              {cloudSaveStatus === "failed" && (
+                <span className="inline-flex items-center gap-1.5 text-ink">
+                  <span>Save failed</span>
+                  <button
+                    type="button"
+                    onClick={() => void flushCloudSave()}
+                    className="cursor-pointer rounded-xs border border-cobalt/40 bg-cobalt-tint px-1.5 py-0.5 text-[10px] font-medium text-cobalt hover:bg-cobalt hover:text-white"
+                  >
+                    Retry
+                  </button>
+                </span>
+              )}
+              {cloudSaveStatus === "conflict" && (
+                <span className="font-medium text-cobalt">Conflict</span>
+              )}
+            </div>
+          ) : (
+            <div
+              className="hidden items-center gap-1.5 pl-1 font-mono text-[10px] text-ink-subtle md:flex"
+              aria-live="polite"
+            >
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-cobalt/80" />
+              <span>Saved on this device</span>
+            </div>
+          )}
+
+          <AccountMenu compact />
         </div>
       </header>
+
+      {/* Conflict or save-failed recovery bar for cloud drafts */}
+      {storageMode === "cloud" && conflictInfo && (
+        <div
+          role="alert"
+          className="z-20 flex flex-wrap items-center justify-between gap-2 border-b border-cobalt/35 bg-cobalt-tint px-4 py-2 text-xs text-ink"
+        >
+          <span>
+            This board changed in another tab or device (rev {conflictInfo.serverRevision}).
+            Your pending edits are preserved—nothing was overwritten.
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleSaveConflictAsCopy()}
+              disabled={savingConflictCopy}
+              className="cursor-pointer rounded-sm bg-cobalt px-3 py-1 text-xs font-medium text-white hover:bg-cobalt-deep disabled:opacity-50"
+            >
+              {savingConflictCopy ? "Saving copy…" : "Save my edits as a copy"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleReloadLatestServerVersion()}
+              className="cursor-pointer rounded-sm border border-rule-strong bg-sheet px-2.5 py-1 text-xs font-medium text-ink hover:border-ink"
+            >
+              Reload latest version
+            </button>
+          </div>
+        </div>
+      )}
+
+      {storageMode === "cloud" && !conflictInfo && cloudSaveError && (
+        <div
+          role="alert"
+          className="z-20 flex flex-wrap items-center justify-between gap-2 border-b border-rule-strong bg-paper px-4 py-2 text-xs text-ink"
+        >
+          <span>{cloudSaveError}</span>
+          <button
+            type="button"
+            onClick={() => void flushCloudSave()}
+            className="cursor-pointer rounded-sm bg-cobalt px-3 py-1 text-xs font-medium text-white hover:bg-cobalt-deep"
+          >
+            Retry save
+          </button>
+        </div>
+      )}
 
       {/* Main workspace: Canvas + optional Guided View drawer */}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
@@ -1489,6 +2151,7 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
             onWheel={handleWheel}
             className={`block h-full w-full touch-none select-none ${canvasCursorClass}`}
           >
@@ -1633,30 +2296,53 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
             </g>
           </svg>
 
-          {/* Subtle empty-board hint bar (does not block blank drawing) */}
-          {isHydrated && board.elements.length === 0 && !isPreviewing && (
+          {/* Blank board guidance — disappears immediately once user starts working */}
+          {isHydrated && board.elements.length === 0 && (
             <div className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center px-4">
-              <div className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-sm border border-rule-strong bg-paper/95 px-3.5 py-2 text-xs text-ink-muted shadow-[0_4px_18px_-12px_rgba(27,26,23,0.18)]">
-                <span>Blank sheet ready — pick any tool to start sketching.</span>
+              <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 rounded-sm border border-rule-strong bg-paper/95 px-4 py-2 text-xs text-ink-muted shadow-[0_6px_20px_-12px_rgba(27,26,23,0.18)]">
+                <span>
+                  Pick <strong className="font-medium text-ink">Rectangle</strong>,{" "}
+                  <strong className="font-medium text-ink">Draw</strong>, or{" "}
+                  <strong className="font-medium text-ink">Text</strong> above—then
+                  open <strong className="font-medium text-ink">Guided View</strong>{" "}
+                  to frame steps.
+                </span>
                 <button
                   type="button"
                   onClick={handleLoadSampleBoard}
                   className="cursor-pointer font-medium text-cobalt underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
                 >
-                  Load sample board
+                  Load workshop sample
                 </button>
               </div>
             </div>
           )}
 
-          {/* Frame-area instruction banner */}
-          {tool === "frame" && !isPreviewing && (
+          {/* Frame-area / Reframing instruction banner */}
+          {(tool === "frame" || reframingStep) && (
             <div className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center px-4">
-              <div className="pointer-events-auto flex items-center gap-3 rounded-sm border border-cobalt/40 bg-cobalt-tint px-3.5 py-2 font-mono text-[11px] text-cobalt">
-                <span>Drag across any area on the canvas to frame a Guided View step.</span>
+              <div className="pointer-events-auto flex flex-wrap items-center gap-2.5 rounded-sm border border-cobalt/40 bg-cobalt-tint px-3.5 py-2 font-mono text-[11px] text-cobalt shadow-[0_6px_20px_-12px_rgba(27,77,255,0.22)]">
+                <span>
+                  {reframingStep
+                    ? `Reframing “${reframingStep.title}” — drag a new focus area on the board`
+                    : "Drag across any area on the board to frame a Guided View shot"}
+                </span>
+                {reframingStep && selectedIds.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => applyReframeToStep(reframingStep.id)}
+                    className="cursor-pointer rounded-xs bg-cobalt px-2 py-0.5 text-[10.5px] font-medium text-white"
+                  >
+                    Use selection
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setTool("select")}
+                  onClick={() => {
+                    setReframingStepId(null);
+                    setDraftFrameRect(null);
+                    setTool("select");
+                  }}
                   className="cursor-pointer underline"
                 >
                   Cancel
@@ -1675,7 +2361,7 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
                 exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
                 transition={{ duration: prefersReducedMotion ? 0 : 0.14 }}
                 aria-label="Selection properties"
-                className="absolute top-3 left-3 z-10 w-[248px] rounded-md border border-rule-strong bg-paper/95 p-3 shadow-[0_1px_2px_rgba(27,26,23,0.05),0_12px_24px_-16px_rgba(27,26,23,0.18)] backdrop-blur-xs"
+                className="absolute top-3 left-3 z-10 w-[248px] max-w-[calc(100%-1.5rem)] rounded-md border border-rule-strong bg-paper/95 p-3 shadow-[0_1px_2px_rgba(27,26,23,0.05),0_12px_24px_-16px_rgba(27,26,23,0.18)] backdrop-blur-xs"
               >
                 {singleSelected ? (
                   <div className="space-y-2.5">
@@ -1834,10 +2520,16 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
                     {/* Quick Guided View button */}
                     <button
                       type="button"
-                      onClick={() => addGuidedStep()}
+                      onClick={() =>
+                        reframingStep
+                          ? applyReframeToStep(reframingStep.id)
+                          : openStepDraft()
+                      }
                       className="w-full cursor-pointer rounded-sm border border-cobalt/35 bg-cobalt-tint py-1.5 text-xs font-medium text-cobalt transition-colors hover:bg-cobalt hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
                     >
-                      + Add step from selection
+                      {reframingStep
+                        ? "Use selection for frame"
+                        : "+ Frame step from selection"}
                     </button>
                   </div>
                 ) : (
@@ -1856,10 +2548,16 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
                     </div>
                     <button
                       type="button"
-                      onClick={() => addGuidedStep()}
+                      onClick={() =>
+                        reframingStep
+                          ? applyReframeToStep(reframingStep.id)
+                          : openStepDraft()
+                      }
                       className="w-full cursor-pointer rounded-sm bg-cobalt py-1.5 text-xs font-medium text-white hover:bg-cobalt-deep"
                     >
-                      + Add step from selection
+                      {reframingStep
+                        ? "Use selection for frame"
+                        : "+ Frame step from selection"}
                     </button>
                   </div>
                 )}
@@ -1906,11 +2604,11 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
 
         </div>
 
-        {/* Guided View authoring side panel */}
-        {!isPreviewing && guidedOpen && (
+        {/* Guided View authoring side panel (slide-over on mobile, docked on md+) */}
+        {guidedOpen && (
           <aside
             aria-label="Guided View walkthrough editor"
-            className="z-10 flex w-[280px] shrink-0 flex-col border-l border-rule bg-paper sm:w-[300px]"
+            className="absolute inset-y-0 right-0 z-20 flex w-[284px] max-w-[88vw] shrink-0 flex-col border-l border-rule bg-paper shadow-[-8px_0_24px_-16px_rgba(27,26,23,0.18)] md:static md:w-[304px] md:shadow-none"
           >
             <div className="flex items-center justify-between border-b border-rule px-3.5 py-2.5">
               <div>
@@ -1918,35 +2616,51 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
                   Guided View
                 </h2>
                 <p className="font-mono text-[10px] text-ink-subtle">
-                  Select objects or frame any area
+                  Frame shots across your board
                 </p>
               </div>
-              {board.steps.length > 0 && (
+              <div className="flex items-center gap-1.5">
+                {board.steps.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => startPreview(0)}
+                    className="cursor-pointer rounded-sm bg-cobalt px-2.5 py-1 text-[11px] font-medium text-white hover:bg-cobalt-deep"
+                  >
+                    Preview
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => startPreview(0)}
-                  className="cursor-pointer rounded-sm bg-cobalt px-2.5 py-1 text-[11px] font-medium text-white hover:bg-cobalt-deep"
+                  onClick={() => setGuidedOpen(false)}
+                  aria-label="Close Guided View panel"
+                  className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-xs text-ink-muted hover:bg-sheet hover:text-ink md:hidden"
                 >
-                  Preview
+                  ×
                 </button>
-              )}
+              </div>
             </div>
 
             {/* Add step / Frame area actions */}
             <div className="flex items-center gap-1.5 border-b border-rule px-3.5 py-2.5">
               <button
                 type="button"
-                onClick={() => addGuidedStep()}
+                onClick={() => openStepDraft()}
+                title="Preview a focus frame from your selection or current view, then name and save the step"
                 className="flex-1 cursor-pointer rounded-sm bg-ink px-3 py-1.5 text-xs font-medium text-sheet transition-colors hover:bg-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
               >
                 + Add step
               </button>
               <button
                 type="button"
-                onClick={() => setTool(tool === "frame" ? "select" : "frame")}
-                aria-pressed={tool === "frame"}
+                onClick={() => {
+                  setReframingStepId(null);
+                  setPendingStepDraft(null);
+                  setTool(tool === "frame" ? "select" : "frame");
+                }}
+                aria-pressed={tool === "frame" && !reframingStepId}
+                title="Drag a custom focus box anywhere on the board"
                 className={`inline-flex cursor-pointer items-center gap-1.5 rounded-sm border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                  tool === "frame"
+                  tool === "frame" && !reframingStepId
                     ? "border-cobalt bg-cobalt-tint text-cobalt"
                     : "border-rule-strong bg-sheet text-ink hover:border-ink"
                 }`}
@@ -1956,18 +2670,88 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
               </button>
             </div>
 
+            {/* Shot-framing draft confirmation card */}
+            {pendingStepDraft && (
+              <div className="border-b border-cobalt/35 bg-cobalt-tint/55 p-3">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="font-mono text-[10px] font-medium tracking-[0.08em] text-cobalt uppercase">
+                    Previewing shot
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingStepDraft(null);
+                      setTool("frame");
+                    }}
+                    className="cursor-pointer font-mono text-[10px] text-cobalt underline"
+                  >
+                    Redraw box
+                  </button>
+                </div>
+
+                <input
+                  type="text"
+                  autoFocus
+                  aria-label="New step title"
+                  value={pendingStepDraft.title}
+                  onChange={(e) =>
+                    setPendingStepDraft((prev) =>
+                      prev ? { ...prev, title: e.target.value } : null
+                    )
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") savePendingStepDraft();
+                    if (e.key === "Escape") setPendingStepDraft(null);
+                  }}
+                  placeholder="Name this step…"
+                  className="mb-1.5 h-8 w-full rounded-xs border border-cobalt/45 bg-sheet px-2 text-xs font-medium text-ink placeholder:text-ink-subtle"
+                />
+
+                <textarea
+                  rows={2}
+                  aria-label="New step caption"
+                  value={pendingStepDraft.caption}
+                  onChange={(e) =>
+                    setPendingStepDraft((prev) =>
+                      prev ? { ...prev, caption: e.target.value } : null
+                    )
+                  }
+                  placeholder="Optional caption for viewers…"
+                  className="w-full resize-none rounded-xs border border-rule-strong bg-sheet p-1.5 text-[11.5px] leading-snug text-ink placeholder:text-ink-subtle"
+                />
+
+                <div className="mt-2 flex items-center justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPendingStepDraft(null)}
+                    className="h-7 cursor-pointer rounded-xs border border-rule-strong bg-sheet px-2.5 text-[11px] font-medium text-ink-muted hover:text-ink"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={savePendingStepDraft}
+                    className="h-7 cursor-pointer rounded-xs bg-cobalt px-3 text-[11px] font-medium text-white hover:bg-cobalt-deep"
+                  >
+                    Save step
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Step list */}
             <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
-              {board.steps.length === 0 ? (
+              {board.steps.length === 0 && !pendingStepDraft ? (
                 <div className="rounded-sm border border-dashed border-rule-strong bg-sheet/70 p-3.5 text-xs leading-relaxed text-ink-muted">
-                  No steps yet. Select one or more objects on the canvas—or
-                  click <span className="font-medium text-ink">Frame area</span>{" "}
-                  to draw a focus box—then click{" "}
-                  <span className="font-medium text-ink">+ Add step</span>.
+                  Select objects on the board or click{" "}
+                  <span className="font-medium text-ink">Frame area</span>, then
+                  click <span className="font-medium text-ink">+ Add step</span>{" "}
+                  to preview the shot and save it.
                 </div>
               ) : (
                 board.steps.map((step, idx) => {
                   const isFocused = activeAuthorStepId === step.id;
+                  const isReframingThis = reframingStepId === step.id;
                   return (
                     <div
                       key={step.id}
@@ -1976,7 +2760,7 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
                         fitRectToView(step.focus, false, 72);
                       }}
                       className={`rounded-sm border p-2.5 transition-colors ${
-                        isFocused
+                        isFocused || isReframingThis
                           ? "border-cobalt bg-cobalt-tint/45"
                           : "border-rule-strong bg-sheet hover:border-ink-subtle"
                       }`}
@@ -1989,6 +2773,18 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
                           className="flex items-center gap-0.5"
                           onClick={(e) => e.stopPropagation()}
                         >
+                          <button
+                            type="button"
+                            onClick={() => startReframingStep(step)}
+                            title="Reframe this step without losing its title or caption"
+                            className={`cursor-pointer rounded-xs px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
+                              isReframingThis
+                                ? "bg-cobalt text-white"
+                                : "text-ink-muted hover:bg-paper hover:text-cobalt"
+                            }`}
+                          >
+                            Reframe
+                          </button>
                           <button
                             type="button"
                             onClick={() => moveStep(idx, -1)}
@@ -2083,9 +2879,20 @@ export function WhiteboardEditor({ boardId }: WhiteboardEditorProps) {
       <ShareBoardDialog
         open={shareOpen}
         boardTitle={boardTitle}
+        localBoardId={storageMode === "local" ? boardId : undefined}
+        isSignedIn={isSignedIn}
+        cloudPublish={cloudPublishProps}
+        onPrepareGuestPublish={handlePrepareGuestPublish}
+        onImportLocalAndPublish={handleImportLocalAndPublish}
         elements={board.elements}
         steps={board.steps}
+        onToast={(msg) => setToastMessage(msg)}
         onClose={() => setShareOpen(false)}
+      />
+
+      <ToastBanner
+        message={toastMessage}
+        onDismiss={() => setToastMessage(null)}
       />
     </motion.div>
   );

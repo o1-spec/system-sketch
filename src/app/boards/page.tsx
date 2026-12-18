@@ -1,12 +1,23 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { MyBoardsClient } from "@/components/boards/MyBoardsClient";
 
 export const metadata: Metadata = {
   title: "My Boards — System Sketch",
   description:
-    "Return to your saved whiteboards, start a blank sheet, or open a starter template.",
+    "Return to your cloud and local whiteboards, start a blank sheet, or open a starter template.",
 };
 
 export default function BoardsPage() {
-  return <MyBoardsClient />;
+  return (
+    <Suspense
+      fallback={
+        <div className="flex h-dvh w-full items-center justify-center bg-paper font-mono text-xs text-ink-subtle uppercase">
+          Loading My Boards…
+        </div>
+      }
+    >
+      <MyBoardsClient />
+    </Suspense>
+  );
 }
