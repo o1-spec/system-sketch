@@ -1,0 +1,610 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type WheelEvent as ReactWheelEvent,
+} from "react";
+import Link from "next/link";
+import { animate, AnimatePresence, motion, useReducedMotion } from "motion/react";
+import {
+  computeCameraForRect,
+  getSelectionBounds,
+} from "@/lib/whiteboard-geometry";
+import type {
+  Camera,
+  GuidedStep,
+  Point,
+  Rect,
+  WhiteboardElement,
+} from "@/types/whiteboard";
+import {
+  WhiteboardDefs,
+  WhiteboardElementsLayer,
+  useWhiteboardIdPrefix,
+} from "./WhiteboardElementsLayer";
+
+interface BoardReaderProps {
+  elements: WhiteboardElement[];
+  steps: GuidedStep[];
+  mode: "view" | "preview";
+  initialWalkthroughActive?: boolean;
+  initialStepIndex?: number;
+  sourceLabel?: string;
+  onExitPreview?: () => void;
+  onRequestOpenFile?: () => void;
+}
+
+export function BoardReader({
+  elements,
+  steps,
+  mode,
+  initialWalkthroughActive = false,
+  initialStepIndex = 0,
+  sourceLabel,
+  onExitPreview,
+  onRequestOpenFile,
+}: BoardReaderProps) {
+  const prefersReducedMotion = Boolean(useReducedMotion());
+  const idPrefix = useWhiteboardIdPrefix();
+
+  const [walkthroughActive, setWalkthroughActive] = useState(
+    initialWalkthroughActive && steps.length > 0
+  );
+  const [stepIndex, setStepIndex] = useState(() =>
+    steps.length > 0 ? Math.min(Math.max(initialStepIndex, 0), steps.length - 1) : 0
+  );
+
+  const canvasBoxRef = useRef<HTMLDivElement | null>(null);
+  const [viewport, setViewport] = useState({ width: 1000, height: 640 });
+  const [camera, setCamera] = useState<Camera>({ x: 60, y: 60, zoom: 1 });
+  const cameraRef = useRef<Camera>(camera);
+  const cameraAnimRef = useRef<{ stop: () => void } | null>(null);
+  const panStateRef = useRef<{ startClient: Point; startCamera: Camera } | null>(
+    null
+  );
+  const hasInitializedCameraRef = useRef(false);
+
+  const fullBoardBounds = useMemo(
+    () => getSelectionBounds(elements),
+    [elements]
+  );
+
+  const safeStepIndex =
+    steps.length > 0 ? Math.min(Math.max(stepIndex, 0), steps.length - 1) : 0;
+  const activeStep =
+    walkthroughActive && steps.length > 0 ? steps[safeStepIndex] : null;
+
+  useEffect(() => {
+    cameraRef.current = camera;
+  }, [camera]);
+
+  // Measure the unobstructed canvas box (which automatically shrinks cleanly above the docked caption bar)
+  useEffect(() => {
+    const el = canvasBoxRef.current;
+    if (!el) return;
+
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setViewport({ width: rect.width, height: rect.height });
+      }
+    };
+
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const animateCameraTo = useCallback(
+    (target: Camera, immediate = false) => {
+      cameraAnimRef.current?.stop();
+      if (immediate || prefersReducedMotion) {
+        cameraRef.current = target;
+        setCamera(target);
+        return;
+      }
+
+      const from = cameraRef.current;
+      const controls = animate(0, 1, {
+        duration: 0.5,
+        ease: [0.22, 1, 0.36, 1],
+        onUpdate: (t) => {
+          const next: Camera = {
+            x: from.x + (target.x - from.x) * t,
+            y: from.y + (target.y - from.y) * t,
+            zoom: from.zoom + (target.zoom - from.zoom) * t,
+          };
+          cameraRef.current = next;
+          setCamera(next);
+        },
+      });
+      cameraAnimRef.current = controls;
+    },
+    [prefersReducedMotion]
+  );
+
+  const computeAndMoveToRect = useCallback(
+    (rect: Rect, immediate = false) => {
+      const padding = viewport.width < 560 ? 28 : 56;
+      const next = computeCameraForRect(
+        rect,
+        viewport.width,
+        viewport.height,
+        padding,
+        1.7,
+        0.2
+      );
+      animateCameraTo(next, immediate);
+    },
+    [animateCameraTo, viewport.width, viewport.height]
+  );
+
+  const handleFitBoard = useCallback(
+    (immediate = false) => {
+      if (fullBoardBounds) {
+        computeAndMoveToRect(fullBoardBounds, immediate);
+      } else {
+        animateCameraTo({ x: 60, y: 60, zoom: 1 }, immediate);
+      }
+    },
+    [fullBoardBounds, computeAndMoveToRect, animateCameraTo]
+  );
+
+  // Frame active step whenever walkthrough state, step index, or viewport changes
+  useEffect(() => {
+    const immediate = !hasInitializedCameraRef.current;
+    const frame = window.requestAnimationFrame(() => {
+      if (activeStep) {
+        computeAndMoveToRect(activeStep.focus, immediate);
+      } else if (!hasInitializedCameraRef.current) {
+        handleFitBoard(true);
+      }
+      hasInitializedCameraRef.current = true;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeStep, computeAndMoveToRect, handleFitBoard]);
+
+  const handleStartWalkthrough = useCallback(() => {
+    if (steps.length === 0) return;
+    setStepIndex(0);
+    setWalkthroughActive(true);
+  }, [steps.length]);
+
+  const handleExitWalkthrough = useCallback(() => {
+    setWalkthroughActive(false);
+    window.requestAnimationFrame(() => {
+      handleFitBoard(false);
+    });
+  }, [handleFitBoard]);
+
+  const handlePrevStep = useCallback(() => {
+    setStepIndex((i) => Math.max(0, i - 1));
+  }, []);
+
+  const handleNextStep = useCallback(() => {
+    setStepIndex((i) => Math.min(steps.length - 1, i + 1));
+  }, [steps.length]);
+
+  const handleZoomBy = useCallback(
+    (factor: number) => {
+      const cam = cameraRef.current;
+      const nextZoom = Math.min(2.6, Math.max(0.2, cam.zoom * factor));
+      const cx = viewport.width / 2;
+      const cy = viewport.height / 2;
+      const worldX = (cx - cam.x) / cam.zoom;
+      const worldY = (cy - cam.y) / cam.zoom;
+      animateCameraTo({
+        x: cx - worldX * nextZoom,
+        y: cy - worldY * nextZoom,
+        zoom: nextZoom,
+      });
+    },
+    [animateCameraTo, viewport.width, viewport.height]
+  );
+
+  // Keyboard navigation
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.target instanceof HTMLElement &&
+        (event.target.tagName === "INPUT" ||
+          event.target.tagName === "TEXTAREA" ||
+          event.target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (walkthroughActive) {
+        if (event.key === "ArrowRight") {
+          event.preventDefault();
+          handleNextStep();
+          return;
+        }
+        if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          handlePrevStep();
+          return;
+        }
+        if (event.key === "Escape") {
+          event.preventDefault();
+          handleExitWalkthrough();
+          return;
+        }
+      } else if (event.key === "Escape" && mode === "preview" && onExitPreview) {
+        event.preventDefault();
+        onExitPreview();
+        return;
+      }
+
+      if (event.key === "0" || event.key.toLowerCase() === "f") {
+        if (!event.metaKey && !event.ctrlKey) {
+          event.preventDefault();
+          handleFitBoard(false);
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    walkthroughActive,
+    handleNextStep,
+    handlePrevStep,
+    handleExitWalkthrough,
+    handleFitBoard,
+    mode,
+    onExitPreview,
+  ]);
+
+  // Pointer pan & wheel pan/zoom
+  const handlePointerDown = useCallback(
+    (event: ReactPointerEvent<SVGSVGElement>) => {
+      cameraAnimRef.current?.stop();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      panStateRef.current = {
+        startClient: { x: event.clientX, y: event.clientY },
+        startCamera: { ...cameraRef.current },
+      };
+    },
+    []
+  );
+
+  const handlePointerMove = useCallback(
+    (event: ReactPointerEvent<SVGSVGElement>) => {
+      const pan = panStateRef.current;
+      if (!pan) return;
+      const next: Camera = {
+        x: pan.startCamera.x + (event.clientX - pan.startClient.x),
+        y: pan.startCamera.y + (event.clientY - pan.startClient.y),
+        zoom: pan.startCamera.zoom,
+      };
+      cameraRef.current = next;
+      setCamera(next);
+    },
+    []
+  );
+
+  const handlePointerUp = useCallback(
+    (event: ReactPointerEvent<SVGSVGElement>) => {
+      panStateRef.current = null;
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    },
+    []
+  );
+
+  const handleWheel = useCallback((event: ReactWheelEvent<SVGSVGElement>) => {
+    cameraAnimRef.current?.stop();
+    const cam = cameraRef.current;
+
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      const rect = canvasBoxRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const mouseX = event.clientX - rect.left;
+      const mouseY = event.clientY - rect.top;
+      const zoomFactor = Math.exp(-event.deltaY * 0.0025);
+      const nextZoom = Math.min(2.6, Math.max(0.2, cam.zoom * zoomFactor));
+      const worldX = (mouseX - cam.x) / cam.zoom;
+      const worldY = (mouseY - cam.y) / cam.zoom;
+      const next: Camera = {
+        x: mouseX - worldX * nextZoom,
+        y: mouseY - worldY * nextZoom,
+        zoom: nextZoom,
+      };
+      cameraRef.current = next;
+      setCamera(next);
+    } else {
+      const next: Camera = {
+        x: cam.x - event.deltaX,
+        y: cam.y - event.deltaY,
+        zoom: cam.zoom,
+      };
+      cameraRef.current = next;
+      setCamera(next);
+    }
+  }, []);
+
+  const canPrev = safeStepIndex > 0;
+  const canNext = safeStepIndex < steps.length - 1;
+  const stepBadge = activeStep ? `0${safeStepIndex + 1}` : undefined;
+
+  return (
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-paper text-ink">
+      {/* Quiet reader top bar */}
+      <header className="z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-rule bg-paper/95 px-3.5 py-2 sm:px-5">
+        <div className="flex items-center gap-2.5">
+          {mode === "view" ? (
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 rounded-xs text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <rect x="2.25" y="2.25" width="7.5" height="7.5" rx="1.25" stroke="currentColor" strokeWidth="1.6" />
+                <rect x="14.25" y="14.25" width="7.5" height="7.5" rx="1.25" stroke="#1B4DFF" strokeWidth="1.6" fill="#EEF3FF" />
+                <path d="M9.75 6H15.5C16.88 6 18 7.12 18 8.5V14.25" stroke="#1B4DFF" strokeWidth="1.6" strokeLinecap="round" />
+                <circle cx="18" cy="14.25" r="1.75" fill="#1B4DFF" />
+              </svg>
+              <span className="font-display text-[15px] font-semibold tracking-[-0.02em]">
+                System Sketch
+              </span>
+            </Link>
+          ) : (
+            <div className="inline-flex items-center gap-2 text-ink">
+              <span className="inline-block h-2 w-2 rounded-full bg-cobalt" aria-hidden="true" />
+              <span className="font-display text-[15px] font-semibold tracking-[-0.02em]">
+                Reader Preview
+              </span>
+            </div>
+          )}
+
+          <span
+            aria-hidden="true"
+            className="hidden h-4 w-px bg-rule-strong sm:inline-block"
+          />
+
+          <span className="hidden font-mono text-[10.5px] tracking-[0.06em] text-ink-subtle uppercase sm:inline">
+            {sourceLabel ??
+              (mode === "preview"
+                ? "Viewing as recipient"
+                : "Read-only snapshot")}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {steps.length > 0 && !walkthroughActive && (
+            <button
+              type="button"
+              onClick={handleStartWalkthrough}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-sm bg-cobalt px-3 text-xs font-medium text-white transition-colors hover:bg-cobalt-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+            >
+              <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                <path d="M2.5 1.75L10.25 6L2.5 10.25V1.75Z" />
+              </svg>
+              <span>Start walkthrough</span>
+              <span className="hidden font-mono text-[10px] opacity-85 sm:inline">
+                ({steps.length})
+              </span>
+            </button>
+          )}
+
+          {walkthroughActive && (
+            <button
+              type="button"
+              onClick={handleExitWalkthrough}
+              className="inline-flex h-8 cursor-pointer items-center rounded-sm border border-rule-strong bg-sheet px-3 text-xs font-medium text-ink transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+            >
+              Exit walkthrough
+            </button>
+          )}
+
+          {mode === "view" && onRequestOpenFile && (
+            <button
+              type="button"
+              onClick={onRequestOpenFile}
+              className="hidden h-8 cursor-pointer items-center rounded-sm border border-rule-strong bg-sheet px-2.5 text-xs font-medium text-ink-muted transition-colors hover:border-ink hover:text-ink sm:inline-flex focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+            >
+              Open file
+            </button>
+          )}
+
+          {mode === "view" && (
+            <Link
+              href="/boards"
+              className="hidden h-8 items-center rounded-sm border border-rule-strong bg-sheet px-2.5 text-xs font-medium text-ink-muted transition-colors hover:border-cobalt hover:text-cobalt md:inline-flex focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+            >
+              My Boards
+            </Link>
+          )}
+
+          {mode === "preview" && onExitPreview && (
+            <button
+              type="button"
+              onClick={onExitPreview}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-sm bg-ink px-3 text-xs font-medium text-sheet transition-colors hover:bg-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+            >
+              <span>Back to editor</span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Main unobstructed board viewport */}
+      <div
+        ref={canvasBoxRef}
+        className="relative min-h-0 flex-1 overflow-hidden bg-sheet"
+      >
+        <svg
+          width={viewport.width}
+          height={viewport.height}
+          viewBox={`0 0 ${viewport.width} ${viewport.height}`}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onWheel={handleWheel}
+          className="block h-full w-full cursor-grab touch-none select-none active:cursor-grabbing"
+          role="img"
+          aria-label={
+            activeStep
+              ? `Walkthrough step ${safeStepIndex + 1} of ${steps.length}: ${activeStep.title}`
+              : `Shared whiteboard with ${elements.length} objects`
+          }
+        >
+          <WhiteboardDefs idPrefix={idPrefix} />
+
+          {/* Paper surface + subtle grain */}
+          <rect
+            x="0"
+            y="0"
+            width={viewport.width}
+            height={viewport.height}
+            fill="#FCFBF8"
+          />
+          <rect
+            x="0"
+            y="0"
+            width={viewport.width}
+            height={viewport.height}
+            filter={`url(#${idPrefix}-paper-grain)`}
+            opacity="0.04"
+          />
+
+          <g
+            transform={`translate(${camera.x}, ${camera.y}) scale(${camera.zoom})`}
+          >
+            <rect
+              x="-4000"
+              y="-4000"
+              width="10000"
+              height="10000"
+              fill={`url(#${idPrefix}-grid-major)`}
+            />
+
+            <WhiteboardElementsLayer
+              elements={elements}
+              idPrefix={idPrefix}
+              activeFocusRect={activeStep?.focus ?? null}
+              activeStepBadge={stepBadge}
+            />
+          </g>
+        </svg>
+
+        {/* Compact pan/zoom/fit controls */}
+        <div
+          className="absolute bottom-3 left-3 z-10 flex items-center gap-1 rounded-sm border border-rule-strong bg-paper/95 p-1 shadow-[0_1px_2px_rgba(27,26,23,0.06)]"
+          role="group"
+          aria-label="Board zoom controls"
+        >
+          <button
+            type="button"
+            onClick={() => handleZoomBy(1 / 1.2)}
+            aria-label="Zoom out"
+            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-xs text-ink hover:bg-sheet focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cobalt"
+          >
+            −
+          </button>
+          <span className="min-w-[38px] text-center font-mono text-[10.5px] text-ink-muted">
+            {Math.round(camera.zoom * 100)}%
+          </span>
+          <button
+            type="button"
+            onClick={() => handleZoomBy(1.2)}
+            aria-label="Zoom in"
+            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-xs text-ink hover:bg-sheet focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cobalt"
+          >
+            +
+          </button>
+          <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-rule-strong" />
+          <button
+            type="button"
+            onClick={() => handleFitBoard(false)}
+            aria-label="Fit board to screen"
+            className="inline-flex h-7 cursor-pointer items-center px-2 font-mono text-[10.5px] text-ink-muted hover:bg-sheet hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cobalt"
+          >
+            Fit
+          </button>
+        </div>
+      </div>
+
+      {/* Docked bottom walkthrough playback bar (never covers the canvas area on mobile or desktop) */}
+      <AnimatePresence initial={false}>
+        {activeStep && (
+          <motion.div
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, y: 12 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.2 }}
+            className="z-20 shrink-0 border-t border-rule-strong bg-paper px-4 py-3.5 sm:px-6 sm:py-4"
+          >
+            <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
+              <div className="min-w-0 flex-1" aria-live="polite" aria-atomic="true">
+                <div className="mb-1 flex flex-wrap items-center gap-2 font-mono text-[11px] tracking-[0.06em] uppercase">
+                  <span className="font-medium text-cobalt">
+                    {safeStepIndex + 1} of {steps.length}
+                  </span>
+                  <span aria-hidden="true" className="text-rule-strong">
+                    /
+                  </span>
+                  <span className="font-medium text-ink">{activeStep.title}</span>
+                </div>
+
+                {activeStep.caption ? (
+                  <p className="text-sm leading-relaxed text-ink-muted sm:text-[15px]">
+                    {activeStep.caption}
+                  </p>
+                ) : (
+                  <p className="text-sm text-ink-subtle italic">
+                    Walkthrough focus area
+                  </p>
+                )}
+              </div>
+
+              <div
+                className="flex shrink-0 items-center justify-between gap-2 sm:justify-end"
+                role="group"
+                aria-label="Walkthrough playback navigation"
+              >
+                <button
+                  type="button"
+                  onClick={handleExitWalkthrough}
+                  className="inline-flex h-9 cursor-pointer items-center rounded-sm border border-rule bg-sheet px-2.5 text-xs font-medium text-ink-muted hover:border-ink hover:text-ink sm:hidden"
+                >
+                  Full board
+                </button>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handlePrevStep}
+                    disabled={!canPrev}
+                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm border border-rule-strong bg-sheet px-3.5 text-xs font-medium text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+                  >
+                    <span aria-hidden="true">←</span>
+                    <span>Back</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleNextStep}
+                    disabled={!canNext}
+                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm bg-ink px-4 text-xs font-medium text-sheet transition-colors hover:bg-cobalt disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+                  >
+                    <span>Next</span>
+                    <span aria-hidden="true">→</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

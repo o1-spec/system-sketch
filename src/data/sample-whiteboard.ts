@@ -1,0 +1,295 @@
+import type { GuidedStep, WhiteboardElement } from "@/types/whiteboard";
+
+export interface SampleBoardData {
+  title: string;
+  elements: WhiteboardElement[];
+  steps: GuidedStep[];
+}
+
+/**
+ * General-purpose Workshop Plan sample board featuring freehand sketches,
+ * sticky-note clusters, and a connected workshop timeline with a 3-step Guided View.
+ */
+export function createUserJourneySampleBoard(): SampleBoardData {
+  const elements: WhiteboardElement[] = [
+    // --- REGION 1: Workshop goal & rough sketch (top-left) ---
+    {
+      id: "ws-sec-1",
+      type: "text",
+      x: 52,
+      y: 52,
+      width: 260,
+      height: 26,
+      text: "01. WORKSHOP GOAL & SKETCH",
+      fontSize: 12,
+      variant: "mono",
+      stroke: "cobalt",
+    },
+    {
+      id: "ws-goal-frame",
+      type: "rectangle",
+      x: 52,
+      y: 88,
+      width: 268,
+      height: 186,
+      fill: "paper",
+      stroke: "muted",
+      dashed: true,
+    },
+    {
+      id: "ws-goal-note",
+      type: "text",
+      x: 70,
+      y: 104,
+      width: 232,
+      height: 50,
+      text: "Align the team in 2 hours.\nLeave with one sketched concept.",
+      fontSize: 14.5,
+      variant: "note",
+      stroke: "ink",
+    },
+    // Rough freehand storyboard sketch
+    {
+      id: "ws-sketch-frame",
+      type: "freehand",
+      stroke: "ink",
+      strokeWidth: 1.9,
+      points: [
+        { x: 76, y: 176 },
+        { x: 136, y: 174 },
+        { x: 192, y: 177 },
+        { x: 194, y: 214 },
+        { x: 191, y: 250 },
+        { x: 130, y: 252 },
+        { x: 74, y: 249 },
+        { x: 75, y: 210 },
+        { x: 77, y: 177 },
+      ],
+    },
+    // Freehand cobalt squiggle inside sketch
+    {
+      id: "ws-sketch-squiggle",
+      type: "freehand",
+      stroke: "cobalt",
+      strokeWidth: 2.1,
+      points: [
+        { x: 94, y: 202 },
+        { x: 124, y: 199 },
+        { x: 158, y: 201 },
+        { x: 174, y: 200 },
+      ],
+    },
+    {
+      id: "ws-sketch-btn",
+      type: "freehand",
+      stroke: "cobalt",
+      strokeWidth: 2.1,
+      points: [
+        { x: 108, y: 228 },
+        { x: 134, y: 226 },
+        { x: 162, y: 229 },
+      ],
+    },
+    {
+      id: "ws-sketch-callout",
+      type: "text",
+      x: 208,
+      y: 206,
+      width: 100,
+      height: 36,
+      text: "Rough 5-min\nthumbnails",
+      fontSize: 13,
+      variant: "note",
+      stroke: "cobalt",
+    },
+
+    // --- REGION 2: Sticky notes cluster (top-right) ---
+    {
+      id: "ws-sec-2",
+      type: "text",
+      x: 386,
+      y: 52,
+      width: 260,
+      height: 26,
+      text: "02. STICKY NOTES & QUESTIONS",
+      fontSize: 12,
+      variant: "mono",
+      stroke: "cobalt",
+    },
+    {
+      id: "ws-sticky-1",
+      type: "rectangle",
+      x: 386,
+      y: 88,
+      width: 168,
+      height: 112,
+      fill: "sheet",
+      stroke: "ink",
+    },
+    {
+      id: "ws-sticky-1-text",
+      type: "text",
+      x: 400,
+      y: 104,
+      width: 140,
+      height: 76,
+      text: "What slows new\nusers down on\nday one?",
+      fontSize: 14,
+      variant: "note",
+      stroke: "ink",
+    },
+    {
+      id: "ws-sticky-2",
+      type: "rectangle",
+      x: 582,
+      y: 88,
+      width: 174,
+      height: 112,
+      fill: "cobalt-tint",
+      stroke: "cobalt",
+    },
+    {
+      id: "ws-sticky-2-text",
+      type: "text",
+      x: 596,
+      y: 104,
+      width: 146,
+      height: 76,
+      text: "Vote on top 2\nideas before\nprototyping.",
+      fontSize: 14,
+      variant: "note",
+      stroke: "cobalt",
+    },
+    {
+      id: "ws-sticky-3",
+      type: "rectangle",
+      x: 472,
+      y: 218,
+      width: 184,
+      height: 68,
+      label: "Parking lot: pricing",
+      fill: "paper",
+      stroke: "muted",
+      dashed: true,
+    },
+    {
+      id: "ws-arrow-goal-sticky",
+      type: "arrow",
+      start: { x: 320, y: 150 },
+      end: { x: 386, y: 144 },
+      startBinding: { elementId: "ws-goal-frame", rx: 1, ry: 0.35 },
+      endBinding: { elementId: "ws-sticky-1", rx: 0, ry: 0.5 },
+      label: "Prompts",
+      stroke: "muted",
+    },
+
+    // --- REGION 3: Workshop timeline (bottom) ---
+    {
+      id: "ws-sec-3",
+      type: "text",
+      x: 52,
+      y: 332,
+      width: 300,
+      height: 26,
+      text: "03. SESSION TIMELINE",
+      fontSize: 12,
+      variant: "mono",
+      stroke: "cobalt",
+    },
+    {
+      id: "ws-time-1",
+      type: "rectangle",
+      x: 52,
+      y: 372,
+      width: 186,
+      height: 82,
+      label: "09:30 · Kickoff",
+      fill: "sheet",
+      stroke: "ink",
+    },
+    {
+      id: "ws-time-2",
+      type: "ellipse",
+      x: 312,
+      y: 370,
+      width: 196,
+      height: 86,
+      label: "10:15 · Sketching",
+      fill: "cobalt-tint",
+      stroke: "cobalt",
+    },
+    {
+      id: "ws-time-3",
+      type: "rectangle",
+      x: 582,
+      y: 372,
+      width: 186,
+      height: 82,
+      label: "11:30 · Critique",
+      fill: "sheet",
+      stroke: "ink",
+    },
+    {
+      id: "ws-arrow-t1-t2",
+      type: "arrow",
+      start: { x: 238, y: 413 },
+      end: { x: 312, y: 413 },
+      startBinding: { elementId: "ws-time-1", rx: 1, ry: 0.5 },
+      endBinding: { elementId: "ws-time-2", rx: 0, ry: 0.5 },
+      label: "45 min",
+      stroke: "cobalt",
+    },
+    {
+      id: "ws-arrow-t2-t3",
+      type: "arrow",
+      start: { x: 508, y: 413 },
+      end: { x: 582, y: 413 },
+      startBinding: { elementId: "ws-time-2", rx: 1, ry: 0.5 },
+      endBinding: { elementId: "ws-time-3", rx: 0, ry: 0.5 },
+      label: "Pin up",
+      stroke: "ink",
+    },
+    {
+      id: "ws-time-note",
+      type: "text",
+      x: 320,
+      y: 472,
+      width: 240,
+      height: 26,
+      text: "Share the board snapshot afterward.",
+      fontSize: 13,
+      variant: "mono",
+      stroke: "muted",
+    },
+  ];
+
+  const steps: GuidedStep[] = [
+    {
+      id: "ws-step-1",
+      title: "Frame the workshop goal",
+      caption:
+        "Start on warm paper with a quick freehand thumbnail and one clear outcome so everyone knows what good looks like.",
+      focus: { x: 30, y: 34, width: 312, height: 260 },
+    },
+    {
+      id: "ws-step-2",
+      title: "Gather sticky notes & open questions",
+      caption:
+        "Cluster handwritten prompts, highlight priorities in cobalt, and park off-topic items without cluttering the room.",
+      focus: { x: 364, y: 34, width: 416, height: 270 },
+    },
+    {
+      id: "ws-step-3",
+      title: "Walk through the session timeline",
+      caption:
+        "Connect phases with attached arrows so participants can follow the schedule from kickoff to final critique.",
+      focus: { x: 30, y: 316, width: 760, height: 196 },
+    },
+  ];
+
+  return {
+    title: "Design Workshop Plan",
+    elements,
+    steps,
+  };
+}

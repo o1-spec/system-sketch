@@ -1,0 +1,223 @@
+"use client";
+
+import { useMemo, useRef } from "react";
+import Link from "next/link";
+import { motion, useReducedMotion } from "motion/react";
+import { createUserJourneySampleBoard } from "@/data/sample-whiteboard";
+import {
+  GuidedBoardDemo,
+  type GuidedBoardDemoHandle,
+} from "@/components/whiteboard/GuidedBoardDemo";
+
+export function LandingPageClient() {
+  const demoRef = useRef<GuidedBoardDemoHandle | null>(null);
+  const prefersReducedMotion = Boolean(useReducedMotion());
+  const sampleBoard = useMemo(() => createUserJourneySampleBoard(), []);
+
+  const handleStepDemo = () => {
+    demoRef.current?.focusDemo();
+  };
+
+  return (
+    <div className="min-h-screen bg-paper text-ink">
+      {/* Minimal wordmark header */}
+      <header className="mx-auto flex w-full max-w-[1380px] items-center justify-between px-5 pt-6 pb-4 sm:px-8 lg:px-10 lg:pt-8">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-2.5 rounded-xs text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt"
+        >
+          <svg
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+            className="shrink-0"
+          >
+            <rect
+              x="2.25"
+              y="2.25"
+              width="7.5"
+              height="7.5"
+              rx="1.25"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            />
+            <rect
+              x="14.25"
+              y="14.25"
+              width="7.5"
+              height="7.5"
+              rx="1.25"
+              stroke="#1B4DFF"
+              strokeWidth="1.5"
+              fill="#EEF3FF"
+            />
+            <path
+              d="M9.75 6H15.5C16.8807 6 18 7.11929 18 8.5V14.25"
+              stroke="#1B4DFF"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+            <circle cx="18" cy="14.25" r="1.75" fill="#1B4DFF" />
+          </svg>
+          <span className="font-display text-[17px] font-semibold tracking-[-0.02em] text-ink">
+            System Sketch
+          </span>
+        </Link>
+
+        <div className="flex items-center gap-4">
+          <span className="hidden font-mono text-[11px] tracking-[0.08em] text-ink-subtle uppercase sm:inline">
+            Whiteboard · Guided View
+          </span>
+          <Link
+            href="/boards"
+            className="inline-flex h-9 items-center gap-1.5 rounded-sm border border-rule-strong bg-sheet px-3.5 text-xs font-medium text-ink transition-colors hover:border-cobalt hover:text-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+          >
+            <span>Open whiteboard</span>
+            <span aria-hidden="true" className="font-mono text-[11px]">
+              →
+            </span>
+          </Link>
+        </div>
+      </header>
+
+      {/* Asymmetrical hero + live 3-step whiteboard walkthrough */}
+      <main className="mx-auto w-full max-w-[1380px] px-5 pt-6 pb-16 sm:px-8 lg:px-10 lg:pt-10 lg:pb-24">
+        <div className="grid grid-cols-1 items-start gap-9 lg:grid-cols-12 lg:gap-10 xl:gap-12">
+          {/* Left column */}
+          <motion.div
+            initial={prefersReducedMotion ? false : { opacity: 0.9, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{
+              duration: prefersReducedMotion ? 0 : 0.34,
+              ease: [0.22, 1, 0.36, 1],
+            }}
+            className="flex flex-col lg:col-span-4 lg:pt-5"
+          >
+            <p className="mb-4 font-mono text-[11px] font-medium tracking-[0.12em] text-cobalt uppercase">
+              Drafting whiteboard with Guided View
+            </p>
+
+            <h1 className="font-display text-[2.35rem] leading-[1.04] font-semibold tracking-[-0.03em] text-ink sm:text-[3rem] lg:text-[3.1rem] xl:text-[3.35rem]">
+              A whiteboard you can walk people through
+            </h1>
+
+            <p className="mt-5 max-w-[36ch] text-base leading-relaxed text-ink-muted sm:text-[17px]">
+              Sketch ideas, wireframes, and connected systems on one warm paper
+              canvas—then guide readers step by step across what matters.
+            </p>
+
+            <div className="mt-7 flex flex-wrap items-center gap-3">
+              <Link
+                href="/boards"
+                className="inline-flex h-11 items-center gap-2 rounded-sm bg-cobalt px-5 text-sm font-medium text-white shadow-[0_1px_2px_rgba(27,77,255,0.22)] transition-colors hover:bg-cobalt-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+              >
+                <span>Open whiteboard</span>
+                <span aria-hidden="true" className="font-mono text-xs">
+                  →
+                </span>
+              </Link>
+
+              <Link
+                href="/view?sample=workshop"
+                className="inline-flex h-11 items-center gap-2 rounded-sm border border-rule-strong bg-sheet px-4 text-sm font-medium text-ink transition-colors hover:border-cobalt hover:text-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+              >
+                <svg
+                  width="11"
+                  height="11"
+                  viewBox="0 0 12 12"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path d="M2.5 1.75L10.25 6L2.5 10.25V1.75Z" />
+                </svg>
+                <span>Try a walkthrough</span>
+              </Link>
+            </div>
+
+            <div className="mt-8 border-t border-rule pt-5">
+              <p className="font-mono text-[11px] leading-relaxed text-ink-subtle">
+                Step through this <span className="text-ink">Workshop Plan</span>{" "}
+                with <span className="text-ink">Back</span> and{" "}
+                <span className="text-ink">Next</span>, or click{" "}
+                <button
+                  type="button"
+                  onClick={handleStepDemo}
+                  className="cursor-pointer text-cobalt underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+                >
+                  advance preview
+                </button>
+                .
+              </p>
+            </div>
+          </motion.div>
+
+          {/* Right column: live general-purpose board demo */}
+          <motion.div
+            initial={prefersReducedMotion ? false : { opacity: 0.92, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{
+              duration: prefersReducedMotion ? 0 : 0.4,
+              delay: prefersReducedMotion ? 0 : 0.08,
+              ease: [0.22, 1, 0.36, 1],
+            }}
+            className="min-w-0 lg:col-span-8"
+          >
+            <GuidedBoardDemo
+              ref={demoRef}
+              elements={sampleBoard.elements}
+              steps={sampleBoard.steps}
+            />
+          </motion.div>
+        </div>
+
+        {/* Short closing section */}
+        <section
+          aria-labelledby="closing-heading"
+          className="mt-16 border-t border-rule pt-12 lg:mt-24 lg:pt-16"
+        >
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-end">
+            <div className="lg:col-span-7">
+              <p className="font-mono text-[11px] tracking-[0.12em] text-ink-subtle uppercase">
+                One canvas, any level of detail
+              </p>
+              <h2
+                id="closing-heading"
+                className="mt-3 font-display text-2xl leading-tight font-semibold tracking-[-0.025em] text-ink sm:text-[1.9rem]"
+              >
+                Rough notes, screen flows, and architecture diagrams—guided in
+                the order you tell the story.
+              </h2>
+              <p className="mt-3 max-w-[58ch] text-sm leading-relaxed text-ink-muted sm:text-[15px]">
+                Select any group of objects or frame any corner of your canvas
+                to turn a sprawling whiteboard into a clear, repeatable
+                walkthrough. Everything autosaves locally in your browser.
+              </p>
+            </div>
+
+            <div className="flex items-center lg:col-span-5 lg:justify-end">
+              <Link
+                href="/boards"
+                className="inline-flex h-10 items-center gap-2 rounded-sm border border-rule-strong bg-sheet px-4 text-sm font-medium text-ink transition-colors hover:border-cobalt hover:text-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+              >
+                <span>Open whiteboard</span>
+                <span aria-hidden="true" className="font-mono text-xs">
+                  →
+                </span>
+              </Link>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      {/* Quiet architectural colophon */}
+      <footer className="mx-auto flex w-full max-w-[1380px] flex-wrap items-center justify-between gap-2 border-t border-rule px-5 py-6 text-xs text-ink-subtle sm:px-8 lg:px-10">
+        <span className="font-display font-medium text-ink">System Sketch</span>
+        <span className="font-mono text-[11px]">
+          A whiteboard you can walk people through.
+        </span>
+      </footer>
+    </div>
+  );
+}
