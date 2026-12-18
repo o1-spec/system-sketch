@@ -24,7 +24,7 @@ export function ToastBanner({
 
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-5 z-[60] flex justify-center px-4"
+      className="pointer-events-none fixed inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[60] flex justify-center px-3 sm:px-4"
       aria-live="polite"
       aria-atomic="true"
     >
@@ -36,7 +36,7 @@ export function ToastBanner({
             animate={{ opacity: 1, y: 0 }}
             exit={prefersReducedMotion ? undefined : { opacity: 0, y: 6 }}
             transition={{ duration: prefersReducedMotion ? 0 : 0.16 }}
-            className="pointer-events-auto flex max-w-md items-center gap-3 rounded-sm border border-ink/20 bg-ink px-4 py-2.5 text-xs font-medium text-sheet shadow-[0_12px_30px_-14px_rgba(27,26,23,0.4)]"
+            className="pointer-events-auto flex max-w-[calc(100vw-1.5rem)] items-center gap-3 rounded-sm border border-ink/20 bg-ink px-4 py-2.5 text-xs font-medium text-sheet shadow-[0_12px_30px_-14px_rgba(27,26,23,0.4)] sm:max-w-md"
           >
             <span
               aria-hidden="true"

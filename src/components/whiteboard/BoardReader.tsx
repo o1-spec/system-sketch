@@ -402,7 +402,7 @@ export function BoardReader({
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-paper text-ink">
 
-      <header className="z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-rule bg-paper/95 px-3.5 py-2 sm:px-5">
+      <header className="z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-rule bg-paper/95 px-3 py-1.5 sm:px-5 sm:py-2">
         <div className="flex items-center gap-2.5">
           {mode === "view" ? (
             <Link
@@ -468,20 +468,20 @@ export function BoardReader({
             </button>
           )}
 
-          {mode === "view" && onRequestOpenFile && (
+          {mode === "view" && onRequestOpenFile && !walkthroughActive && (
             <button
               type="button"
               onClick={onRequestOpenFile}
-              className="hidden h-8 cursor-pointer items-center rounded-sm border border-rule-strong bg-sheet px-2.5 text-xs font-medium text-ink-muted transition-colors hover:border-ink hover:text-ink sm:inline-flex focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+              className="inline-flex h-8 cursor-pointer items-center rounded-sm border border-rule-strong bg-sheet px-2.5 text-xs font-medium text-ink-muted transition-colors hover:border-ink hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
             >
               Open file
             </button>
           )}
 
-          {mode === "view" && (
+          {mode === "view" && !walkthroughActive && (
             <Link
               href="/boards"
-              className="hidden h-8 items-center rounded-sm border border-rule-strong bg-sheet px-2.5 text-xs font-medium text-ink-muted transition-colors hover:border-cobalt hover:text-cobalt md:inline-flex focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+              className="hidden h-8 items-center rounded-sm border border-rule-strong bg-sheet px-2.5 text-xs font-medium text-ink-muted transition-colors hover:border-cobalt hover:text-cobalt sm:inline-flex focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
             >
               My Boards
             </Link>
@@ -567,7 +567,7 @@ export function BoardReader({
         )}
 
         <div
-          className="absolute bottom-3 left-3 z-10 flex items-center gap-1 rounded-sm border border-rule-strong bg-paper/95 p-1 shadow-[0_1px_2px_rgba(27,26,23,0.06)]"
+          className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-3 z-10 flex items-center gap-1 rounded-sm border border-rule-strong bg-paper/95 p-1 shadow-[0_1px_2px_rgba(27,26,23,0.06)]"
           role="group"
           aria-label="Board zoom controls"
         >
@@ -575,7 +575,7 @@ export function BoardReader({
             type="button"
             onClick={() => handleZoomBy(1 / 1.2)}
             aria-label="Zoom out"
-            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-xs text-ink hover:bg-sheet focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cobalt"
+            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xs text-ink hover:bg-sheet sm:h-7 sm:w-7 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cobalt"
           >
             −
           </button>
@@ -586,7 +586,7 @@ export function BoardReader({
             type="button"
             onClick={() => handleZoomBy(1.2)}
             aria-label="Zoom in"
-            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-xs text-ink hover:bg-sheet focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cobalt"
+            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xs text-ink hover:bg-sheet sm:h-7 sm:w-7 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cobalt"
           >
             +
           </button>
@@ -595,7 +595,7 @@ export function BoardReader({
             type="button"
             onClick={() => handleFitBoard(false)}
             aria-label="Fit board to screen"
-            className="inline-flex h-7 cursor-pointer items-center px-2 font-mono text-[10.5px] text-ink-muted hover:bg-sheet hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cobalt"
+            className="inline-flex h-8 cursor-pointer items-center px-2 font-mono text-[10.5px] text-ink-muted hover:bg-sheet hover:text-ink sm:h-7 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cobalt"
           >
             Fit
           </button>
@@ -609,22 +609,22 @@ export function BoardReader({
             animate={{ opacity: 1, y: 0 }}
             exit={prefersReducedMotion ? undefined : { opacity: 0, y: 12 }}
             transition={{ duration: prefersReducedMotion ? 0 : 0.2 }}
-            className="z-20 shrink-0 border-t border-rule-strong bg-paper px-4 py-3.5 sm:px-6 sm:py-4"
+            className="z-20 shrink-0 border-t border-rule-strong bg-paper px-3.5 py-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-3.5"
           >
-            <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
+            <div className="mx-auto flex w-full max-w-5xl flex-col gap-2.5 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
               <div className="min-w-0 flex-1" aria-live="polite" aria-atomic="true">
-                <div className="mb-1 flex flex-wrap items-center gap-2 font-mono text-[11px] tracking-[0.06em] uppercase">
+                <div className="mb-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] tracking-[0.06em] uppercase">
                   <span className="font-medium text-cobalt">
                     {safeStepIndex + 1} of {steps.length}
                   </span>
                   <span aria-hidden="true" className="text-rule-strong">
                     /
                   </span>
-                  <span className="font-medium text-ink">{activeStep.title}</span>
+                  <span className="truncate font-medium text-ink">{activeStep.title}</span>
                 </div>
 
                 {activeStep.caption ? (
-                  <p className="max-h-24 overflow-y-auto text-sm leading-relaxed text-ink-muted sm:max-h-28 sm:text-[15px]">
+                  <p className="max-h-20 overflow-y-auto text-sm leading-snug text-ink-muted sm:max-h-28 sm:leading-relaxed sm:text-[15px]">
                     {activeStep.caption}
                   </p>
                 ) : (
@@ -642,7 +642,7 @@ export function BoardReader({
                 <button
                   type="button"
                   onClick={handleExitWalkthrough}
-                  className="inline-flex h-9 cursor-pointer items-center rounded-sm border border-rule bg-sheet px-2.5 text-xs font-medium text-ink-muted hover:border-ink hover:text-ink sm:hidden"
+                  className="inline-flex min-h-[40px] cursor-pointer items-center rounded-sm border border-rule bg-sheet px-2.5 text-xs font-medium text-ink-muted hover:border-ink hover:text-ink sm:hidden"
                 >
                   Full board
                 </button>
@@ -652,7 +652,7 @@ export function BoardReader({
                     type="button"
                     onClick={handlePrevStep}
                     disabled={!canPrev}
-                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm border border-rule-strong bg-sheet px-3.5 text-xs font-medium text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+                    className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-sm border border-rule-strong bg-sheet px-3.5 text-xs font-medium text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40 sm:h-9 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
                   >
                     <span aria-hidden="true">←</span>
                     <span>Back</span>
@@ -662,7 +662,7 @@ export function BoardReader({
                     type="button"
                     onClick={handleNextStep}
                     disabled={!canNext}
-                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm bg-ink px-4 text-xs font-medium text-sheet transition-colors hover:bg-cobalt disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+                    className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-sm bg-ink px-4 text-xs font-medium text-sheet transition-colors hover:bg-cobalt disabled:cursor-not-allowed disabled:opacity-40 sm:h-9 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
                   >
                     <span>Next</span>
                     <span aria-hidden="true">→</span>

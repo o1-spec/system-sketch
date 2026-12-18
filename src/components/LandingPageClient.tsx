@@ -21,7 +21,7 @@ export function LandingPageClient() {
   return (
     <div className="min-h-screen bg-paper text-ink">
 
-      <header className="mx-auto flex w-full max-w-[1380px] items-center justify-between px-5 pt-6 pb-4 sm:px-8 lg:px-10 lg:pt-8">
+      <header className="mx-auto flex w-full max-w-[1380px] flex-wrap items-center justify-between gap-3 px-4 pt-5 pb-3 sm:px-8 sm:pt-6 sm:pb-4 lg:px-10 lg:pt-8">
         <Link
           href="/"
           className="inline-flex items-center gap-2.5 rounded-xs text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt"
@@ -72,7 +72,7 @@ export function LandingPageClient() {
           </span>
           <Link
             href="/boards"
-            className="inline-flex h-9 items-center gap-1.5 rounded-sm border border-rule-strong bg-sheet px-3.5 text-xs font-medium text-ink transition-colors hover:border-cobalt hover:text-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-sm border border-rule-strong bg-sheet px-3 text-xs font-medium text-ink transition-colors hover:border-cobalt hover:text-cobalt sm:h-9 sm:px-3.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
           >
             <span>Open whiteboard</span>
             <span aria-hidden="true" className="font-mono text-[11px]">
@@ -82,8 +82,8 @@ export function LandingPageClient() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1380px] px-5 pt-6 pb-16 sm:px-8 lg:px-10 lg:pt-10 lg:pb-24">
-        <div className="grid grid-cols-1 items-start gap-9 lg:grid-cols-12 lg:gap-10 xl:gap-12">
+      <main className="mx-auto w-full max-w-[1380px] px-4 pt-5 pb-14 sm:px-8 sm:pt-6 sm:pb-16 lg:px-10 lg:pt-10 lg:pb-24">
+        <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12 lg:gap-10 xl:gap-12">
 
           <motion.div
             initial={prefersReducedMotion ? false : { opacity: 0.9, y: 10 }}
@@ -98,7 +98,7 @@ export function LandingPageClient() {
               Drafting whiteboard with Guided View
             </p>
 
-            <h1 className="font-display text-[2.35rem] leading-[1.04] font-semibold tracking-[-0.03em] text-ink sm:text-[3rem] lg:text-[3.1rem] xl:text-[3.35rem]">
+            <h1 className="font-display text-[2.05rem] leading-[1.06] font-semibold tracking-[-0.03em] text-ink sm:text-[3rem] lg:text-[3.1rem] xl:text-[3.35rem]">
               A whiteboard you can walk people through
             </h1>
 
@@ -107,10 +107,10 @@ export function LandingPageClient() {
               canvas—then guide readers step by step across what matters.
             </p>
 
-            <div className="mt-7 flex flex-wrap items-center gap-3">
+            <div className="mt-6 flex flex-col gap-2.5 sm:mt-7 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
               <Link
                 href="/boards"
-                className="inline-flex h-11 items-center gap-2 rounded-sm bg-cobalt px-5 text-sm font-medium text-white shadow-[0_1px_2px_rgba(27,77,255,0.22)] transition-colors hover:bg-cobalt-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-sm bg-cobalt px-5 text-sm font-medium text-white shadow-[0_1px_2px_rgba(27,77,255,0.22)] transition-colors hover:bg-cobalt-deep sm:justify-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
               >
                 <span>Open whiteboard</span>
                 <span aria-hidden="true" className="font-mono text-xs">
@@ -120,7 +120,7 @@ export function LandingPageClient() {
 
               <Link
                 href="/view?sample=workshop"
-                className="inline-flex h-11 items-center gap-2 rounded-sm border border-rule-strong bg-sheet px-4 text-sm font-medium text-ink transition-colors hover:border-cobalt hover:text-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-sm border border-rule-strong bg-sheet px-4 text-sm font-medium text-ink transition-colors hover:border-cobalt hover:text-cobalt sm:justify-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
               >
                 <svg
                   width="11"

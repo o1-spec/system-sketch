@@ -269,6 +269,12 @@ export function WhiteboardEditor({
   const boardRef = useRef<BoardState>(board);
   const interactionRef = useRef<InteractionState>({ kind: "none" });
   const editBaseRef = useRef<BoardState | null>(null);
+  const activePointersRef = useRef<Map<number, Point>>(new Map());
+  const pinchStartRef = useRef<{
+    distance: number;
+    midpoint: Point;
+    startCamera: Camera;
+  } | null>(null);
 
   useEffect(() => {
     boardRef.current = board;
@@ -1121,6 +1127,42 @@ export function WhiteboardEditor({
       const svg = event.currentTarget;
       svg.setPointerCapture(event.pointerId);
 
+      activePointersRef.current.set(event.pointerId, {
+        x: event.clientX,
+        y: event.clientY,
+      });
+
+      if (activePointersRef.current.size === 2) {
+        const prevInteraction = interactionRef.current;
+        if (
+          prevInteraction.kind === "draw-freehand" ||
+          prevInteraction.kind === "draw-shape" ||
+          prevInteraction.kind === "draw-arrow"
+        ) {
+          setLive(() => prevInteraction.baseBoard);
+          setSelectedIds(new Set());
+        } else if (prevInteraction.kind === "marquee") {
+          setMarqueeRect(null);
+        } else if (prevInteraction.kind === "frame") {
+          setDraftFrameRect(null);
+        }
+        interactionRef.current = { kind: "none" };
+        setSnapTargetId(null);
+
+        const pts = Array.from(activePointersRef.current.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const mid = {
+          x: (pts[0].x + pts[1].x) / 2,
+          y: (pts[0].y + pts[1].y) / 2,
+        };
+        pinchStartRef.current = {
+          distance: Math.max(dist, 1),
+          midpoint: mid,
+          startCamera: { ...cameraRef.current },
+        };
+        return;
+      }
+
       const world = screenToWorld(event.clientX, event.clientY);
       const effectiveTool: WhiteboardTool =
         event.button === 1 || spacePressed ? "pan" : tool;
@@ -1310,6 +1352,46 @@ export function WhiteboardEditor({
 
   const handlePointerMove = useCallback(
     (event: ReactPointerEvent<SVGSVGElement>) => {
+      if (activePointersRef.current.has(event.pointerId)) {
+        activePointersRef.current.set(event.pointerId, {
+          x: event.clientX,
+          y: event.clientY,
+        });
+      }
+
+      if (activePointersRef.current.size === 2 && pinchStartRef.current) {
+        const pts = Array.from(activePointersRef.current.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const mid = {
+          x: (pts[0].x + pts[1].x) / 2,
+          y: (pts[0].y + pts[1].y) / 2,
+        };
+        const rect = canvasRef.current?.getBoundingClientRect();
+        if (!rect) return;
+
+        const { distance: startDist, midpoint: startMid, startCamera } =
+          pinchStartRef.current;
+        const scale = dist / startDist;
+        const nextZoom = Math.min(2.6, Math.max(0.25, startCamera.zoom * scale));
+
+        const startRelX = startMid.x - rect.left;
+        const startRelY = startMid.y - rect.top;
+        const curRelX = mid.x - rect.left;
+        const curRelY = mid.y - rect.top;
+
+        const worldX = (startRelX - startCamera.x) / startCamera.zoom;
+        const worldY = (startRelY - startCamera.y) / startCamera.zoom;
+
+        const next: Camera = {
+          x: curRelX - worldX * nextZoom,
+          y: curRelY - worldY * nextZoom,
+          zoom: nextZoom,
+        };
+        cameraRef.current = next;
+        setCamera(next);
+        return;
+      }
+
       const state = interactionRef.current;
       if (state.kind === "none") return;
 
@@ -1516,6 +1598,11 @@ export function WhiteboardEditor({
 
   const handlePointerUp = useCallback(
     (event: ReactPointerEvent<SVGSVGElement>) => {
+      activePointersRef.current.delete(event.pointerId);
+      if (activePointersRef.current.size < 2) {
+        pinchStartRef.current = null;
+      }
+
       const state = interactionRef.current;
       interactionRef.current = { kind: "none" };
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -1866,16 +1953,17 @@ export function WhiteboardEditor({
       className="flex h-dvh w-full flex-col overflow-hidden bg-paper text-ink"
     >
 
-      <header className="z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-rule bg-paper/95 px-3 py-2 sm:px-4">
-        <div className="flex min-w-0 items-center gap-2">
+      <header className="z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-rule bg-paper/95 px-2.5 py-2 sm:px-4">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:flex-none sm:gap-2">
           <Link
             href="/boards"
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-sm border border-rule-strong bg-sheet px-2.5 text-xs font-medium text-ink transition-colors hover:border-cobalt hover:text-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+            aria-label="Back to My Boards"
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-sm border border-rule-strong bg-sheet px-2 text-xs font-medium text-ink transition-colors hover:border-cobalt hover:text-cobalt sm:gap-1.5 sm:px-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
           >
             <span aria-hidden="true" className="font-mono text-[11px]">
               ←
             </span>
-            <span>My Boards</span>
+            <span className="hidden sm:inline">My Boards</span>
           </Link>
 
           <input
@@ -1889,7 +1977,7 @@ export function WhiteboardEditor({
             onKeyDown={(e) => {
               if (e.key === "Enter") e.currentTarget.blur();
             }}
-            className="h-8 w-[140px] min-w-0 rounded-sm border border-transparent bg-transparent px-2 font-display text-[15px] font-semibold tracking-[-0.015em] text-ink transition-colors hover:border-rule-strong hover:bg-sheet focus-visible:border-cobalt focus-visible:bg-sheet focus-visible:outline-none sm:w-[190px]"
+            className="h-8 min-w-0 flex-1 rounded-sm border border-transparent bg-transparent px-1.5 font-display text-base font-semibold tracking-[-0.015em] text-ink transition-colors hover:border-rule-strong hover:bg-sheet focus-visible:border-cobalt focus-visible:bg-sheet focus-visible:outline-none sm:w-[190px] sm:flex-none sm:px-2 sm:text-[15px]"
           />
         </div>
 
@@ -2185,23 +2273,33 @@ export function WhiteboardEditor({
                       { id: "sw", x: singleBounds.x - 4, y: singleBounds.y + singleBounds.height + 4, cursor: "nesw-resize" },
                     ] as const
                   ).map((h) => {
-                    const size = 8 / camera.zoom;
+                    const size = 9 / camera.zoom;
+                    const hitSize = 24 / camera.zoom;
                     return (
-                      <rect
-                        key={h.id}
-                        x={h.x - size / 2}
-                        y={h.y - size / 2}
-                        width={size}
-                        height={size}
-                        rx={1.5 / camera.zoom}
-                        fill="#FCFBF8"
-                        stroke="#1B4DFF"
-                        strokeWidth={1.5 / camera.zoom}
-                        style={{ cursor: h.cursor }}
-                        onPointerDown={(e) =>
-                          startResize(e, singleSelected.id, h.id, singleBounds)
-                        }
-                      />
+                      <g key={h.id}>
+                        <rect
+                          x={h.x - hitSize / 2}
+                          y={h.y - hitSize / 2}
+                          width={hitSize}
+                          height={hitSize}
+                          fill="transparent"
+                          style={{ cursor: h.cursor }}
+                          onPointerDown={(e) =>
+                            startResize(e, singleSelected.id, h.id, singleBounds)
+                          }
+                        />
+                        <rect
+                          x={h.x - size / 2}
+                          y={h.y - size / 2}
+                          width={size}
+                          height={size}
+                          rx={1.5 / camera.zoom}
+                          fill="#FCFBF8"
+                          stroke="#1B4DFF"
+                          strokeWidth={1.5 / camera.zoom}
+                          pointerEvents="none"
+                        />
+                      </g>
                     );
                   })}
                 </g>
@@ -2332,7 +2430,7 @@ export function WhiteboardEditor({
                 exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
                 transition={{ duration: prefersReducedMotion ? 0 : 0.14 }}
                 aria-label="Selection properties"
-                className="absolute top-3 left-3 z-10 w-[248px] max-w-[calc(100%-1.5rem)] rounded-md border border-rule-strong bg-paper/95 p-3 shadow-[0_1px_2px_rgba(27,26,23,0.05),0_12px_24px_-16px_rgba(27,26,23,0.18)] backdrop-blur-xs"
+                className="fixed inset-x-0 bottom-0 z-30 max-h-[46dvh] w-full overflow-y-auto rounded-t-lg border-t border-rule-strong bg-paper/98 p-3.5 pb-[max(0.85rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_-14px_rgba(27,26,23,0.22)] backdrop-blur-xs sm:absolute sm:inset-x-auto sm:top-3 sm:left-3 sm:bottom-auto sm:z-10 sm:max-h-none sm:w-[248px] sm:rounded-md sm:border sm:p-3 sm:pb-3 sm:shadow-[0_1px_2px_rgba(27,26,23,0.05),0_12px_24px_-16px_rgba(27,26,23,0.18)]"
               >
                 {singleSelected ? (
                   <div className="space-y-2.5">
@@ -2340,13 +2438,23 @@ export function WhiteboardEditor({
                       <span className="font-mono text-[10px] tracking-[0.1em] text-cobalt uppercase">
                         {singleSelected.type}
                       </span>
-                      <button
-                        type="button"
-                        onClick={deleteSelected}
-                        className="cursor-pointer rounded-xs px-1.5 py-0.5 text-[11px] font-medium text-ink-muted hover:bg-ink hover:text-sheet focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
-                      >
-                        Delete
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={deleteSelected}
+                          className="cursor-pointer rounded-xs px-1.5 py-0.5 text-[11px] font-medium text-ink-muted hover:bg-ink hover:text-sheet focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+                        >
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedIds(new Set())}
+                          aria-label="Close selection panel"
+                          className="cursor-pointer rounded-xs px-1.5 py-0.5 font-mono text-[11px] text-ink-subtle hover:bg-sheet hover:text-ink sm:hidden"
+                        >
+                          Done
+                        </button>
+                      </div>
                     </div>
 
                     {(singleSelected.type === "rectangle" ||
@@ -2535,7 +2643,7 @@ export function WhiteboardEditor({
 
           {!isPreviewing && (
             <div
-              className="absolute bottom-3 left-3 z-10 flex items-center gap-1 rounded-sm border border-rule-strong bg-paper/95 p-1 shadow-[0_1px_2px_rgba(27,26,23,0.06)]"
+              className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-3 z-10 flex items-center gap-1 rounded-sm border border-rule-strong bg-paper/95 p-1 shadow-[0_1px_2px_rgba(27,26,23,0.06)]"
               role="group"
               aria-label="Zoom and view controls"
             >
@@ -2543,18 +2651,18 @@ export function WhiteboardEditor({
                 type="button"
                 onClick={() => handleZoomBy(1 / 1.2)}
                 aria-label="Zoom out"
-                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-xs text-ink hover:bg-sheet"
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xs text-ink hover:bg-sheet sm:h-7 sm:w-7"
               >
                 −
               </button>
-              <span className="min-w-[40px] text-center font-mono text-[10.5px] text-ink-muted">
+              <span className="min-w-[38px] text-center font-mono text-[10.5px] text-ink-muted">
                 {Math.round(camera.zoom * 100)}%
               </span>
               <button
                 type="button"
                 onClick={() => handleZoomBy(1.2)}
                 aria-label="Zoom in"
-                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-xs text-ink hover:bg-sheet"
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xs text-ink hover:bg-sheet sm:h-7 sm:w-7"
               >
                 +
               </button>
@@ -2562,19 +2670,31 @@ export function WhiteboardEditor({
               <button
                 type="button"
                 onClick={handleFitToContent}
-                className="inline-flex h-7 cursor-pointer items-center px-2 font-mono text-[10.5px] text-ink-muted hover:bg-sheet hover:text-ink"
+                className="inline-flex h-8 cursor-pointer items-center px-2 font-mono text-[10.5px] text-ink-muted hover:bg-sheet hover:text-ink sm:h-7"
               >
                 Fit
               </button>
             </div>
           )}
 
+          <div className="pointer-events-none absolute right-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 rounded-sm border border-rule bg-paper/92 px-2 py-1 font-mono text-[10px] text-ink-muted uppercase sm:hidden">
+            {tool === "pan" ? "Pan mode" : `${tool} mode`}
+          </div>
+
         </div>
+
+        {guidedOpen && (
+          <div
+            aria-hidden="true"
+            onClick={() => setGuidedOpen(false)}
+            className="fixed inset-0 z-10 bg-ink/20 md:hidden"
+          />
+        )}
 
         {guidedOpen && (
           <aside
             aria-label="Guided View walkthrough editor"
-            className="absolute inset-y-0 right-0 z-20 flex w-[284px] max-w-[88vw] shrink-0 flex-col border-l border-rule bg-paper shadow-[-8px_0_24px_-16px_rgba(27,26,23,0.18)] md:static md:w-[304px] md:shadow-none"
+            className="fixed inset-y-0 right-0 z-20 flex w-[292px] max-w-[90vw] shrink-0 flex-col border-l border-rule bg-paper pb-[env(safe-area-inset-bottom)] shadow-[-8px_0_24px_-16px_rgba(27,26,23,0.18)] md:static md:w-[304px] md:pb-0 md:shadow-none"
           >
             <div className="flex items-center justify-between border-b border-rule px-3.5 py-2.5">
               <div>

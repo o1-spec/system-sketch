@@ -223,7 +223,7 @@ export function ShareBoardDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/25 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-ink/25 p-2.5 backdrop-blur-[1px] sm:items-center sm:p-4"
       role="presentation"
       onClick={onClose}
     >
@@ -233,7 +233,7 @@ export function ShareBoardDialog({
         aria-modal="true"
         aria-labelledby="share-dialog-title"
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-md border border-rule-strong bg-paper p-5 shadow-[0_18px_48px_-16px_rgba(27,26,23,0.28)] sm:p-6"
+        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-md border border-rule-strong bg-paper p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[0_18px_48px_-16px_rgba(27,26,23,0.28)] sm:p-6"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">

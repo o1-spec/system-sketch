@@ -133,7 +133,7 @@ function SignUpForm() {
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
             placeholder="Your name"
-            className="h-10 w-full rounded-sm border border-rule-strong bg-paper px-3 text-sm text-ink placeholder:text-ink-subtle"
+            className="h-11 w-full rounded-sm border border-rule-strong bg-paper px-3 text-base text-ink placeholder:text-ink-subtle sm:h-10 sm:text-sm"
           />
         </div>
 
@@ -152,7 +152,7 @@ function SignUpForm() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
-            className="h-10 w-full rounded-sm border border-rule-strong bg-paper px-3 text-sm text-ink placeholder:text-ink-subtle"
+            className="h-11 w-full rounded-sm border border-rule-strong bg-paper px-3 text-base text-ink placeholder:text-ink-subtle sm:h-10 sm:text-sm"
           />
         </div>
 
@@ -172,7 +172,7 @@ function SignUpForm() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="At least 8 characters"
-            className="h-10 w-full rounded-sm border border-rule-strong bg-paper px-3 text-sm text-ink placeholder:text-ink-subtle"
+            className="h-11 w-full rounded-sm border border-rule-strong bg-paper px-3 text-base text-ink placeholder:text-ink-subtle sm:h-10 sm:text-sm"
           />
         </div>
 

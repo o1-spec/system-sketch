@@ -125,6 +125,27 @@ export const GuidedBoardDemo = forwardRef<
     [prefersReducedMotion, steps.length]
   );
 
+  const touchStartXRef = useRef<number | null>(null);
+
+  const handleTouchStart = useCallback((event: React.TouchEvent<HTMLDivElement>) => {
+    if (event.touches.length === 1) {
+      touchStartXRef.current = event.touches[0].clientX;
+    }
+  }, []);
+
+  const handleTouchEnd = useCallback(
+    (event: React.TouchEvent<HTMLDivElement>) => {
+      const startX = touchStartXRef.current;
+      touchStartXRef.current = null;
+      if (startX === null || event.changedTouches.length === 0) return;
+      const dx = event.changedTouches[0].clientX - startX;
+      if (Math.abs(dx) < 42) return;
+      if (dx < 0) handleNext();
+      else handlePrev();
+    },
+    [handleNext, handlePrev]
+  );
+
   const canPrev = stepIndex > 0;
   const canNext = stepIndex < steps.length - 1;
   const stepBadge = `0${stepIndex + 1}`;
@@ -137,7 +158,7 @@ export const GuidedBoardDemo = forwardRef<
       className="w-full overflow-hidden rounded-md border border-rule-strong bg-sheet shadow-[0_1px_2px_rgba(27,26,23,0.04),0_14px_34px_-22px_rgba(27,26,23,0.14)]"
     >
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule bg-paper/85 px-4 py-2.5 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule bg-paper/85 px-3.5 py-2 sm:px-5 sm:py-2.5">
         <div
           className="flex flex-wrap items-center gap-1.5"
           role="tablist"
@@ -155,7 +176,7 @@ export const GuidedBoardDemo = forwardRef<
                 role="tab"
                 aria-selected={active}
                 onClick={() => setStepIndex(idx)}
-                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt ${
+                className={`inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt ${
                   active
                     ? "border border-cobalt/35 bg-cobalt-tint text-cobalt"
                     : "border border-transparent text-ink-muted hover:border-rule-strong hover:bg-sheet hover:text-ink"
@@ -177,7 +198,9 @@ export const GuidedBoardDemo = forwardRef<
 
       <div
         ref={canvasBoxRef}
-        className="relative h-[340px] w-full overflow-hidden bg-sheet sm:h-[420px] lg:h-[460px]"
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        className="relative h-[270px] w-full overflow-hidden bg-sheet sm:h-[400px] lg:h-[460px]"
       >
         <svg
           width={viewport.width}
@@ -257,7 +280,7 @@ export const GuidedBoardDemo = forwardRef<
               type="button"
               onClick={handlePrev}
               disabled={!canPrev}
-              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm border border-rule-strong bg-sheet px-3.5 text-xs font-medium text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-rule-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+              className="inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-sm border border-rule-strong bg-sheet px-3.5 text-xs font-medium text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-rule-strong sm:h-9 sm:flex-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
             >
               <span aria-hidden="true">←</span>
               <span>Back</span>
@@ -267,7 +290,7 @@ export const GuidedBoardDemo = forwardRef<
               type="button"
               onClick={handleNext}
               disabled={!canNext}
-              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm bg-ink px-4 text-xs font-medium text-sheet transition-colors hover:bg-cobalt disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+              className="inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-sm bg-ink px-4 text-xs font-medium text-sheet transition-colors hover:bg-cobalt disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-ink sm:h-9 sm:flex-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
             >
               <span>Next</span>
               <span aria-hidden="true">→</span>

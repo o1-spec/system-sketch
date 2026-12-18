@@ -142,7 +142,7 @@ export function AccountMenu({ compact = false, onSignedOut }: AccountMenuProps) 
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Account menu for ${label}`}
-        className={`inline-flex max-w-[190px] cursor-pointer items-center gap-2 rounded-sm border border-rule-strong bg-sheet pr-2.5 pl-1.5 text-xs font-medium text-ink transition-colors hover:border-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt ${
+        className={`inline-flex max-w-[140px] cursor-pointer items-center gap-2 rounded-sm border border-rule-strong bg-sheet pr-2 pl-1.5 text-xs font-medium text-ink transition-colors hover:border-cobalt sm:max-w-[190px] sm:pr-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt ${
           compact ? "h-8" : "h-9"
         }`}
       >
@@ -175,7 +175,7 @@ export function AccountMenu({ compact = false, onSignedOut }: AccountMenuProps) 
         <div
           role="menu"
           aria-label="Account options"
-          className="absolute right-0 z-50 mt-1.5 w-60 max-w-[calc(100vw-1.5rem)] rounded-md border border-rule-strong bg-paper p-1.5 shadow-[0_14px_34px_-14px_rgba(27,26,23,0.24)]"
+          className="absolute right-0 z-50 mt-1.5 w-60 max-w-[calc(100vw-1rem)] rounded-md border border-rule-strong bg-paper p-1.5 shadow-[0_14px_34px_-14px_rgba(27,26,23,0.24)]"
         >
           <div className="border-b border-rule px-2.5 py-2">
             {profile.displayName && (

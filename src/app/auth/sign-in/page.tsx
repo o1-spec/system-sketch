@@ -123,7 +123,7 @@ function SignInForm() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
-            className="h-10 w-full rounded-sm border border-rule-strong bg-paper px-3 text-sm text-ink placeholder:text-ink-subtle"
+            className="h-11 w-full rounded-sm border border-rule-strong bg-paper px-3 text-base text-ink placeholder:text-ink-subtle sm:h-10 sm:text-sm"
           />
         </div>
 
@@ -142,7 +142,7 @@ function SignInForm() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Your password"
-            className="h-10 w-full rounded-sm border border-rule-strong bg-paper px-3 text-sm text-ink placeholder:text-ink-subtle"
+            className="h-11 w-full rounded-sm border border-rule-strong bg-paper px-3 text-base text-ink placeholder:text-ink-subtle sm:h-10 sm:text-sm"
           />
         </div>
 

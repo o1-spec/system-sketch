@@ -16,7 +16,7 @@ export function AuthShell({
 }: AuthShellProps) {
   return (
     <div className="flex min-h-dvh w-full flex-col bg-paper text-ink">
-      <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-5 py-6 sm:px-8">
+      <header className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-8 sm:py-6">
         <Link
           href="/"
           className="inline-flex items-center gap-2.5 rounded-xs text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt"
@@ -40,8 +40,8 @@ export function AuthShell({
         </Link>
       </header>
 
-      <main className="mx-auto flex w-full max-w-md flex-1 items-center justify-center px-5 pb-16">
-        <div className="w-full rounded-md border border-rule-strong bg-sheet p-6 shadow-[0_1px_2px_rgba(27,26,23,0.04),0_16px_38px_-22px_rgba(27,26,23,0.16)] sm:p-7">
+      <main className="mx-auto flex w-full max-w-md flex-1 items-start justify-center px-4 pt-2 pb-[max(2.5rem,env(safe-area-inset-bottom))] sm:items-center sm:px-5 sm:pt-0 sm:pb-16">
+        <div className="w-full rounded-md border border-rule-strong bg-sheet p-5 shadow-[0_1px_2px_rgba(27,26,23,0.04),0_16px_38px_-22px_rgba(27,26,23,0.16)] sm:p-7">
           <p className="font-mono text-[10.5px] font-medium tracking-[0.12em] text-cobalt uppercase">
             {eyebrow}
           </p>

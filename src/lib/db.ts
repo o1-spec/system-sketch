@@ -18,8 +18,10 @@ export function getPool(): Pool | null {
   if (!connectionString) return null;
 
   if (!globalThis.__systemSketchPool) {
+    const isLocal = /localhost|127\.0\.0\.1/i.test(connectionString);
     globalThis.__systemSketchPool = new Pool({
       connectionString,
+      ssl: isLocal ? undefined : { rejectUnauthorized: false },
       max: 10,
       idleTimeoutMillis: 30_000,
     });

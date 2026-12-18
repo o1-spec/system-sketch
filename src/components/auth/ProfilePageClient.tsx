@@ -53,7 +53,7 @@ function PasswordField({
           aria-describedby={error ? errorId : undefined}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
-          className={`h-10 w-full rounded-sm border bg-paper pr-16 pl-3 text-sm text-ink placeholder:text-ink-subtle disabled:opacity-60 ${
+          className={`h-11 w-full rounded-sm border bg-paper pr-16 pl-3 text-base text-ink placeholder:text-ink-subtle disabled:opacity-60 sm:h-10 sm:text-sm ${
             error ? "border-ink" : "border-rule-strong"
           }`}
         />
@@ -269,7 +269,7 @@ export function ProfilePageClient() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-2xl px-5 py-10 sm:px-8">
+      <main className="mx-auto w-full max-w-2xl px-4 py-8 pb-[max(3rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-10">
         {!configured ? (
           <div className="rounded-md border border-rule-strong bg-sheet p-6">
             <p className="font-mono text-[10.5px] tracking-[0.12em] text-cobalt uppercase">
@@ -344,7 +344,7 @@ export function ProfilePageClient() {
                       if (nameError) setNameError(null);
                     }}
                     placeholder="Add your name"
-                    className={`h-10 w-full rounded-sm border bg-paper px-3 text-sm text-ink placeholder:text-ink-subtle disabled:opacity-60 ${
+                    className={`h-11 w-full rounded-sm border bg-paper px-3 text-base text-ink placeholder:text-ink-subtle disabled:opacity-60 sm:h-10 sm:text-sm ${
                       nameError ? "border-ink" : "border-rule-strong"
                     }`}
                   />

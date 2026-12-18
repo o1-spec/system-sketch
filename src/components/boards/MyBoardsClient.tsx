@@ -467,7 +467,7 @@ export function MyBoardsClient() {
       />
 
       <header className="border-b border-rule bg-paper/95">
-        <div className="mx-auto flex w-full max-w-[1320px] flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-8">
+        <div className="mx-auto flex w-full max-w-[1320px] flex-wrap items-center justify-between gap-2.5 px-4 py-3.5 sm:px-8 sm:py-4">
           <div className="flex items-center gap-3">
             <Link
               href="/"
@@ -513,7 +513,7 @@ export function MyBoardsClient() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1320px] px-5 pt-8 pb-20 sm:px-8">
+      <main className="mx-auto w-full max-w-[1320px] px-4 pt-6 pb-[max(4rem,env(safe-area-inset-bottom))] sm:px-8 sm:pt-8 sm:pb-20">
         {bannerError && (
           <div
             role="alert"
@@ -687,7 +687,7 @@ export function MyBoardsClient() {
                                   setRenamingKey(null);
                                 }
                               }}
-                              className="h-7 w-full rounded-xs border border-cobalt bg-sheet px-2 font-display text-[15px] font-semibold text-ink focus-visible:outline-none"
+                              className="h-8 w-full rounded-xs border border-cobalt bg-sheet px-2 font-display text-base font-semibold text-ink focus-visible:outline-none sm:h-7 sm:text-[15px]"
                             />
                           ) : (
                             <Link
@@ -720,7 +720,7 @@ export function MyBoardsClient() {
                               : ""}
                           </p>
 
-                          <div className="flex shrink-0 items-center gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+                          <div className="flex shrink-0 items-center gap-1 opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100">
                             <button
                               type="button"
                               onClick={() => {
@@ -857,7 +857,7 @@ export function MyBoardsClient() {
                                   setRenamingKey(null);
                                 }
                               }}
-                              className="h-7 w-full rounded-xs border border-cobalt bg-sheet px-2 font-display text-[15px] font-semibold text-ink focus-visible:outline-none"
+                              className="h-8 w-full rounded-xs border border-cobalt bg-sheet px-2 font-display text-base font-semibold text-ink focus-visible:outline-none sm:h-7 sm:text-[15px]"
                             />
                           ) : (
                             <Link
@@ -887,7 +887,7 @@ export function MyBoardsClient() {
                               : ""}
                           </p>
 
-                          <div className="flex shrink-0 items-center gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+                          <div className="flex shrink-0 items-center gap-1 opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100">
                             {authUser && (
                               <button
                                 type="button"

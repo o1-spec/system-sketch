@@ -103,14 +103,14 @@ export function ConfirmDialog({
         aria-labelledby={titleId}
         aria-describedby={descId}
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-md border border-rule-strong bg-paper p-5 shadow-[0_18px_48px_-16px_rgba(27,26,23,0.3)] sm:p-6"
+        className="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-md border border-rule-strong bg-paper p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[0_18px_48px_-16px_rgba(27,26,23,0.3)] sm:p-6"
       >
         <p className="font-mono text-[10.5px] tracking-[0.12em] text-ink-subtle uppercase">
           {eyebrow}
         </p>
         <h2
           id={titleId}
-          className="mt-1.5 font-display text-lg font-semibold leading-snug text-ink"
+          className="mt-1.5 break-words font-display text-lg font-semibold leading-snug text-ink"
         >
           {title}
         </h2>
