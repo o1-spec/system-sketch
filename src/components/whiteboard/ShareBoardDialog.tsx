@@ -8,7 +8,6 @@ import {
   downloadBoardFile,
   encodeSnapshotToFragment,
 } from "@/lib/snapshot-codec";
-import { isSupabaseConfigured } from "@/lib/supabase/config";
 import type { GuidedStep, WhiteboardElement } from "@/types/whiteboard";
 
 export interface CloudPublishProps {
@@ -26,6 +25,7 @@ interface ShareBoardDialogProps {
   boardTitle?: string;
   localBoardId?: string;
   isSignedIn?: boolean;
+  authConfigured?: boolean;
   cloudPublish?: CloudPublishProps;
   onPrepareGuestPublish?: () => void;
   onImportLocalAndPublish?: () => Promise<void>;
@@ -43,6 +43,7 @@ export function ShareBoardDialog({
   boardTitle,
   localBoardId,
   isSignedIn = false,
+  authConfigured = false,
   cloudPublish,
   onPrepareGuestPublish,
   onImportLocalAndPublish,
@@ -64,8 +65,6 @@ export function ShareBoardDialog({
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
-  const supabaseReady = isSupabaseConfigured();
-
   const encoded = useMemo(() => {
     if (!open) return null;
     return encodeSnapshotToFragment(elements, steps);
@@ -82,7 +81,6 @@ export function ShareBoardDialog({
       ? `${window.location.origin}/p/${publicSlug}`
       : "";
 
-  // Focus management, Tab trap, and Escape dismissal for the Share dialog
   useEffect(() => {
     if (!open) return;
 
@@ -273,7 +271,6 @@ export function ShareBoardDialog({
           </div>
         )}
 
-        {/* SECTION 1: Cloud Publish (stable public URL) */}
         <div className="mt-4 rounded-sm border border-rule-strong bg-sheet p-4">
           <div className="flex items-center justify-between gap-2">
             <span className="font-display text-sm font-semibold text-ink">
@@ -400,7 +397,7 @@ export function ShareBoardDialog({
                 update anytime. Your current board is saved and will reopen
                 right here after sign-in.
               </p>
-              {supabaseReady ? (
+              {authConfigured ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <Link
                     href={`/auth/sign-up?next=${encodeURIComponent(resumeNext)}`}
@@ -419,15 +416,14 @@ export function ShareBoardDialog({
                 </div>
               ) : (
                 <p className="rounded-xs border border-rule bg-paper p-2.5 font-mono text-[10.5px] text-ink-subtle">
-                  Configure Supabase env vars to enable cloud accounts and
-                  publishing. Browser snapshots below work offline.
+                  Configure DATABASE_URL and AUTH_JWT_SECRET to enable cloud
+                  accounts and publishing. Browser snapshots below work offline.
                 </p>
               )}
             </div>
           )}
         </div>
 
-        {/* SECTION 2: Browser-only snapshot link & portable file */}
         <div className="mt-4 space-y-3 border-t border-rule pt-4">
           <p className="font-mono text-[10px] tracking-[0.1em] text-ink-subtle uppercase">
             Offline &amp; portable snapshot

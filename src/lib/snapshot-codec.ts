@@ -16,12 +16,10 @@ export const SNAPSHOT_VERSION = 1 as const;
 export const HASH_PARAM_PREFIX = "s=";
 export const ENCODED_VERSION_PREFIX = "v1.";
 
-/** Maximum encoded fragment length considered practical for sharing via URL. */
 export const MAX_SHARE_LINK_CHARS = 8000;
 
-/** Hard safety ceilings when decoding untrusted URL fragments or files. */
 const MAX_DECODE_FRAGMENT_CHARS = 65_000;
-const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_ELEMENTS = 2000;
 const MAX_STEPS = 100;
 const MAX_TOTAL_POINTS = 60_000;
@@ -201,7 +199,6 @@ export function validateSnapshot(raw: unknown): SnapshotDecodeResult {
 
   const obj = raw as Record<string, unknown>;
 
-  // Check format when present
   if (obj.format !== undefined && obj.format !== SNAPSHOT_FORMAT) {
     return {
       ok: false,
@@ -211,7 +208,6 @@ export function validateSnapshot(raw: unknown): SnapshotDecodeResult {
     };
   }
 
-  // Check version
   if (typeof obj.version !== "number") {
     return {
       ok: false,
@@ -491,7 +487,6 @@ export function decodeSnapshotFromHash(hash: string): SnapshotDecodeResult {
     };
   }
 
-  // Extract s=... parameter from fragment
   const parts = cleaned.split("&");
   const sPart = parts.find((p) => p.startsWith(HASH_PARAM_PREFIX));
   if (!sPart) {

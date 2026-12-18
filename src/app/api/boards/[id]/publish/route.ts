@@ -1,107 +1,199 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { isSameOriginRequest } from "@/lib/auth/csrf";
+import type { BoardDbRow } from "@/lib/auth/mappers";
+import { getServerAuthSession, isAppAuthConfigured } from "@/lib/auth/session";
+import { withTransaction } from "@/lib/db";
 
-const NO_STORE_HEADERS = { "Cache-Control": "no-store, max-age=0" };
+const NO_STORE = { "Cache-Control": "no-store, max-age=0" };
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function generatePublicSlug(): string {
   return randomBytes(9).toString("base64url");
 }
 
 export async function POST(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { id } = await context.params;
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) {
+  if (!isSameOriginRequest(request)) {
     return NextResponse.json(
-      { error: "Supabase is not configured." },
-      { status: 503, headers: NO_STORE_HEADERS }
+      { error: "Cross-origin requests are not allowed." },
+      { status: 403, headers: NO_STORE }
     );
   }
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError || !user) {
+  const { id } = await context.params;
+  if (!UUID_RE.test(id)) {
+    return NextResponse.json(
+      { error: "Board not found." },
+      { status: 404, headers: NO_STORE }
+    );
+  }
+
+  if (!isAppAuthConfigured()) {
+    return NextResponse.json(
+      { error: "Database is not configured." },
+      { status: 503, headers: NO_STORE }
+    );
+  }
+
+  const session = await getServerAuthSession();
+  if (!session) {
     return NextResponse.json(
       { error: "Unauthorized" },
-      { status: 401, headers: NO_STORE_HEADERS }
+      { status: 401, headers: NO_STORE }
     );
   }
 
-  const { data, error } = await supabase.rpc("publish_board_snapshot", {
-    p_board_id: id,
-    p_slug: generatePublicSlug(),
-  });
+  try {
+    const result = await withTransaction(async (client) => {
+      const { rows } = await client.query<BoardDbRow>(
+        `select * from public.boards
+         where id = $1 and owner_id = $2
+         for update`,
+        [id, session.user.id]
+      );
 
-  if (error) {
-    const status = error.message.includes("BOARD_NOT_FOUND") ? 404 : 500;
-    return NextResponse.json(
-      {
-        error:
-          status === 404
-            ? "Board not found."
-            : error.message || "Failed to publish snapshot.",
-      },
-      { status, headers: NO_STORE_HEADERS }
-    );
-  }
+      const board = rows[0];
+      if (!board) {
+        return null;
+      }
 
-  const row = Array.isArray(data) ? data[0] : data;
-  if (!row) {
+      const slug = board.public_slug || generatePublicSlug();
+      const nowIso = new Date().toISOString();
+      const publishedAt = board.published_at
+        ? board.published_at instanceof Date
+          ? board.published_at.toISOString()
+          : String(board.published_at)
+        : nowIso;
+
+      await client.query(
+        `insert into public.published_boards (
+           slug, board_id, owner_id, title, elements, steps, published_revision, published_at, updated_at
+         )
+         values ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9)
+         on conflict (board_id) do update
+         set title = excluded.title,
+             elements = excluded.elements,
+             steps = excluded.steps,
+             published_revision = excluded.published_revision,
+             updated_at = excluded.updated_at`,
+        [
+          slug,
+          board.id,
+          board.owner_id,
+          board.title,
+          JSON.stringify(board.elements ?? []),
+          JSON.stringify(board.steps ?? []),
+          board.revision,
+          publishedAt,
+          nowIso,
+        ]
+      );
+
+      await client.query(
+        `update public.boards
+         set public_slug = $1,
+             published_revision = $2,
+             published_at = $3
+         where id = $4 and owner_id = $5`,
+        [slug, board.revision, publishedAt, board.id, session.user.id]
+      );
+
+      return {
+        publicSlug: slug,
+        publishedRevision: Number(board.revision),
+        publishedAt,
+      };
+    });
+
+    if (!result) {
+      return NextResponse.json(
+        { error: "Board not found." },
+        { status: 404, headers: NO_STORE }
+      );
+    }
+
+    return NextResponse.json(result, { headers: NO_STORE });
+  } catch {
     return NextResponse.json(
       { error: "Failed to publish snapshot." },
-      { status: 500, headers: NO_STORE_HEADERS }
+      { status: 500, headers: NO_STORE }
     );
   }
-
-  return NextResponse.json(
-    {
-      publicSlug: row.public_slug,
-      publishedRevision: Number(row.published_revision),
-      publishedAt: row.published_at,
-    },
-    { headers: NO_STORE_HEADERS }
-  );
 }
 
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { id } = await context.params;
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) {
+  if (!isSameOriginRequest(request)) {
     return NextResponse.json(
-      { error: "Supabase is not configured." },
-      { status: 503, headers: NO_STORE_HEADERS }
+      { error: "Cross-origin requests are not allowed." },
+      { status: 403, headers: NO_STORE }
     );
   }
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError || !user) {
+  const { id } = await context.params;
+  if (!UUID_RE.test(id)) {
+    return NextResponse.json(
+      { error: "Board not found." },
+      { status: 404, headers: NO_STORE }
+    );
+  }
+
+  if (!isAppAuthConfigured()) {
+    return NextResponse.json(
+      { error: "Database is not configured." },
+      { status: 503, headers: NO_STORE }
+    );
+  }
+
+  const session = await getServerAuthSession();
+  if (!session) {
     return NextResponse.json(
       { error: "Unauthorized" },
-      { status: 401, headers: NO_STORE_HEADERS }
+      { status: 401, headers: NO_STORE }
     );
   }
 
-  const { error } = await supabase.rpc("unpublish_board_snapshot", {
-    p_board_id: id,
-  });
+  try {
+    const found = await withTransaction(async (client) => {
+      const check = await client.query<{ id: string }>(
+        `select id from public.boards where id = $1 and owner_id = $2 for update`,
+        [id, session.user.id]
+      );
+      if (!check.rows[0]) return false;
 
-  if (error) {
+      await client.query(
+        `delete from public.published_boards where board_id = $1 and owner_id = $2`,
+        [id, session.user.id]
+      );
+
+      await client.query(
+        `update public.boards
+         set published_revision = null, published_at = null
+         where id = $1 and owner_id = $2`,
+        [id, session.user.id]
+      );
+
+      return true;
+    });
+
+    if (!found) {
+      return NextResponse.json(
+        { error: "Board not found." },
+        { status: 404, headers: NO_STORE }
+      );
+    }
+
+    return NextResponse.json({ unpublished: true }, { headers: NO_STORE });
+  } catch {
     return NextResponse.json(
-      { error: error.message || "Failed to unpublish board." },
-      { status: 500, headers: NO_STORE_HEADERS }
+      { error: "Failed to unpublish board." },
+      { status: 500, headers: NO_STORE }
     );
   }
-
-  return NextResponse.json({ unpublished: true }, { headers: NO_STORE_HEADERS });
 }

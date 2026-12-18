@@ -46,7 +46,7 @@ interface WhiteboardDefsProps {
 export function WhiteboardDefs({ idPrefix }: WhiteboardDefsProps) {
   return (
     <defs>
-      {/* Subtle warm drafting paper grain */}
+
       <filter id={`${idPrefix}-paper-grain`} x="0%" y="0%" width="100%" height="100%">
         <feTurbulence
           type="fractalNoise"
@@ -63,7 +63,6 @@ export function WhiteboardDefs({ idPrefix }: WhiteboardDefsProps) {
         />
       </filter>
 
-      {/* World-space architectural drafting grid */}
       <pattern
         id={`${idPrefix}-grid-minor`}
         width="24"
@@ -94,7 +93,6 @@ export function WhiteboardDefs({ idPrefix }: WhiteboardDefsProps) {
         />
       </pattern>
 
-      {/* Arrowhead markers per stroke token */}
       {(["ink", "cobalt", "muted"] as const).map((color) => (
         <marker
           key={color}
@@ -297,7 +295,6 @@ export function WhiteboardElementsLayer({
           );
         }
 
-        // Arrow
         const { start, end } = resolveArrowEndpoints(el, elements);
         const markerColor = isSelected ? "cobalt" : el.stroke;
         const midX = (start.x + end.x) / 2;
@@ -344,7 +341,6 @@ export function WhiteboardElementsLayer({
         );
       })}
 
-      {/* Guided View / Preview active focus frame with architectural viewfinder brackets */}
       {activeFocusRect && (() => {
         const { x, y, width, height } = activeFocusRect;
         const c = Math.min(18, width * 0.2, height * 0.2);
@@ -362,7 +358,7 @@ export function WhiteboardElementsLayer({
               strokeWidth="1.4"
               strokeDasharray="6 4"
             />
-            {/* Crisp camera viewfinder corner brackets */}
+
             <path
               d={`M ${x} ${y + c} L ${x} ${y} L ${x + c} ${y}`}
               fill="none"

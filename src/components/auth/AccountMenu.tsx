@@ -5,12 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ACCOUNT_PROFILE_UPDATED_EVENT,
-  extractAccountProfile,
+  cleanupLegacyAuthStorage,
   getAccountInitials,
+  notifyAccountProfileUpdated,
   type AccountProfile,
 } from "@/lib/auth-user";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 interface AccountMenuProps {
   compact?: boolean;
@@ -19,10 +18,10 @@ interface AccountMenuProps {
 
 export function AccountMenu({ compact = false, onSignedOut }: AccountMenuProps) {
   const router = useRouter();
-  const supabaseReady = isSupabaseConfigured();
 
+  const [configured, setConfigured] = useState(false);
   const [profile, setProfile] = useState<AccountProfile | null>(null);
-  const [checked, setChecked] = useState(!supabaseReady);
+  const [checked, setChecked] = useState(false);
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
@@ -30,35 +29,29 @@ export function AccountMenu({ compact = false, onSignedOut }: AccountMenuProps) 
   const triggerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    const supabase = createSupabaseBrowserClient();
-    if (!supabase) return;
-
+    cleanupLegacyAuthStorage();
     let active = true;
-    supabase.auth.getUser().then(({ data }) => {
-      if (!active) return;
-      setProfile(data.user ? extractAccountProfile(data.user) : null);
-      setChecked(true);
-    });
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!active) return;
-      setProfile(session?.user ? extractAccountProfile(session.user) : null);
-      setChecked(true);
-    });
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data: { configured?: boolean; user?: AccountProfile | null }) => {
+        if (!active) return;
+        setConfigured(Boolean(data.configured));
+        setProfile(data.user ?? null);
+        setChecked(true);
+      })
+      .catch(() => {
+        if (active) setChecked(true);
+      });
 
     const onProfileUpdated = (event: Event) => {
-      const detail = (event as CustomEvent<AccountProfile>).detail;
-      if (detail) {
-        setProfile(detail);
-      }
+      const detail = (event as CustomEvent<AccountProfile | null>).detail;
+      setProfile(detail);
     };
 
     window.addEventListener(ACCOUNT_PROFILE_UPDATED_EVENT, onProfileUpdated);
     return () => {
       active = false;
-      subscription.unsubscribe();
       window.removeEventListener(
         ACCOUNT_PROFILE_UPDATED_EVENT,
         onProfileUpdated
@@ -66,7 +59,6 @@ export function AccountMenu({ compact = false, onSignedOut }: AccountMenuProps) 
     };
   }, []);
 
-  // Close menu on outside click or Escape
   useEffect(() => {
     if (!open) return;
 
@@ -97,13 +89,11 @@ export function AccountMenu({ compact = false, onSignedOut }: AccountMenuProps) 
 
   const handleSignOut = useCallback(async () => {
     if (signingOut) return;
-    const supabase = createSupabaseBrowserClient();
-    if (!supabase) return;
-
     setSigningOut(true);
     try {
-      await supabase.auth.signOut();
+      await fetch("/api/auth/logout", { method: "POST" });
       setProfile(null);
+      notifyAccountProfileUpdated(null);
       setOpen(false);
       onSignedOut?.();
       router.push("/boards");
@@ -113,7 +103,7 @@ export function AccountMenu({ compact = false, onSignedOut }: AccountMenuProps) 
     }
   }, [signingOut, onSignedOut, router]);
 
-  if (!supabaseReady || !checked) {
+  if (!checked || !configured) {
     return null;
   }
 

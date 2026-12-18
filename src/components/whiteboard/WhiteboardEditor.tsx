@@ -23,7 +23,6 @@ import {
   readPendingCloudEdit,
   writePendingCloudEdit,
 } from "@/lib/cloud-pending";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { CloudBoardRecord } from "@/types/cloud";
 import {
   computeCameraForRect,
@@ -223,8 +222,8 @@ export function WhiteboardEditor({
   const [boardTitle, setBoardTitle] = useState("Untitled Board");
   const boardCreatedAtRef = useRef<string>(new Date().toISOString());
 
-  // Cloud state (used when storageMode === "cloud")
   const [isSignedIn, setIsSignedIn] = useState(storageMode === "cloud");
+  const [authConfigured, setAuthConfigured] = useState(storageMode === "cloud");
   const [cloudRevision, setCloudRevision] = useState<number>(1);
   const [publicSlug, setPublicSlug] = useState<string | null>(null);
   const [publishedRevision, setPublishedRevision] = useState<number | null>(null);
@@ -248,7 +247,6 @@ export function WhiteboardEditor({
   const [draftFrameRect, setDraftFrameRect] = useState<Rect | null>(null);
   const [spacePressed, setSpacePressed] = useState(false);
 
-  // Guided View authoring, Preview & Share state
   const [guidedOpen, setGuidedOpen] = useState(true);
   const [isPreviewing, setIsPreviewing] = useState(false);
   const [previewStepIndex, setPreviewStepIndex] = useState(0);
@@ -262,7 +260,6 @@ export function WhiteboardEditor({
   const [shareOpen, setShareOpen] = useState(initialOpenPublish);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Camera & viewport
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState({ width: 1200, height: 760 });
   const [camera, setCamera] = useState<Camera>({ x: 80, y: 60, zoom: 1 });
@@ -285,15 +282,17 @@ export function WhiteboardEditor({
     cloudRevisionRef.current = cloudRevision;
   }, [cloudRevision]);
 
-  // Check signed-in status on local boards so Share dialog can offer "Save to account & publish"
   useEffect(() => {
     if (storageMode !== "local") return;
-    const supabase = createSupabaseBrowserClient();
-    if (!supabase) return;
     let active = true;
-    supabase.auth.getUser().then(({ data }) => {
-      if (active) setIsSignedIn(Boolean(data.user));
-    });
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data: { configured?: boolean; user?: { id: string } | null }) => {
+        if (!active) return;
+        setAuthConfigured(Boolean(data.configured));
+        setIsSignedIn(Boolean(data.user));
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -303,7 +302,6 @@ export function WhiteboardEditor({
     cameraRef.current = camera;
   }, [camera]);
 
-  // Track canvas viewport dimensions
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
@@ -377,7 +375,6 @@ export function WhiteboardEditor({
     []
   );
 
-  // Restore this specific board from localStorage or cloud API on mount
   useEffect(() => {
     let cancelled = false;
 
@@ -414,7 +411,6 @@ export function WhiteboardEditor({
       };
     }
 
-    // Cloud board hydration
     async function loadCloudBoard() {
       if (typeof window !== "undefined" && window.innerWidth < 900) {
         setGuidedOpen(false);
@@ -462,7 +458,6 @@ export function WhiteboardEditor({
           steps: cloud.steps,
         });
 
-        // Recover unsaved pending edits if a previous save failed or the tab reloaded mid-save
         const pending = readPendingCloudEdit(boardId);
         if (pending) {
           setBoardTitle(pending.title);
@@ -508,7 +503,6 @@ export function WhiteboardEditor({
     };
   }, [boardId, storageMode, reset, fitRectToView, makeSignature, router]);
 
-  // Cloud draft save helper with optimistic concurrency and pending-edit recovery
   const flushCloudSave = useCallback(async (): Promise<boolean> => {
     if (storageMode !== "cloud" || !isHydrated || boardMissing) return true;
     if (conflictInfo) return false;
@@ -527,7 +521,6 @@ export function WhiteboardEditor({
     setCloudSaveStatus("saving");
     setCloudSaveError(null);
 
-    // Mirror pending edits locally so they survive a failed request or reload
     writePendingCloudEdit({
       boardId,
       baseRevision: cloudRevisionRef.current,
@@ -580,7 +573,6 @@ export function WhiteboardEditor({
       setPublishedRevision(updated.publishedRevision);
       lastSavedSignatureRef.current = sig;
 
-      // Clear recovery buffer only if no newer edits arrived during the request
       const latestSig = makeSignature(boardTitleRef.current, boardRef.current);
       if (latestSig === sig) {
         clearPendingCloudEdit(boardId);
@@ -604,7 +596,6 @@ export function WhiteboardEditor({
     cloudSaveStatus,
   ]);
 
-  // Local autosave (guest boards) OR debounced cloud autosave (account boards)
   useEffect(() => {
     if (!isHydrated || boardMissing || boardLoadError) return;
 
@@ -891,7 +882,6 @@ export function WhiteboardEditor({
     setSelectedIds(new Set());
   }, [selectedIds, commit]);
 
-  // Guided View actions: frame a shot before saving, or reframe an existing step
   const computeFocusFromSelectionOrView = useCallback(
     (explicitFocus?: Rect): Rect => {
       if (explicitFocus && explicitFocus.width > 16 && explicitFocus.height > 16) {
@@ -1049,7 +1039,6 @@ export function WhiteboardEditor({
     setIsPreviewing(false);
   }, [commit]);
 
-  // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.code === "Space" && !isEditableTarget(event.target)) {
@@ -1124,7 +1113,6 @@ export function WhiteboardEditor({
     deleteSelected,
   ]);
 
-  // Pointer handlers for canvas
   const handlePointerDown = useCallback(
     (event: ReactPointerEvent<SVGSVGElement>) => {
       if (isPreviewing) return;
@@ -1271,7 +1259,6 @@ export function WhiteboardEditor({
         return;
       }
 
-      // Select tool
       const hit = hitTestElement(
         world,
         boardRef.current.elements,
@@ -1425,7 +1412,7 @@ export function WhiteboardEditor({
                 points: el.points.map((p) => ({ x: p.x + dx, y: p.y + dy })),
               };
             }
-            // Arrow: move unbound endpoints
+
             return {
               ...el,
               start: el.startBinding
@@ -1566,7 +1553,7 @@ export function WhiteboardEditor({
       }
 
       if (state.kind === "draw-shape") {
-        // Give a crisp default size if the user just clicked instead of dragging
+
         const current = boardRef.current;
         const created = current.elements.find((e) => e.id === state.elementId);
         let nextBoard = current;
@@ -1598,7 +1585,7 @@ export function WhiteboardEditor({
               created.end.y - created.start.y
             ) < 12)
         ) {
-          // Discard accidental zero-length click
+
           setLive(() => state.baseBoard);
           setSelectedIds(new Set());
         } else {
@@ -1639,7 +1626,6 @@ export function WhiteboardEditor({
     ]
   );
 
-  // Start resize from handle
   const startResize = useCallback(
     (
       event: ReactPointerEvent<SVGRectElement>,
@@ -1678,7 +1664,6 @@ export function WhiteboardEditor({
     []
   );
 
-  // Inspector field editing with atomic blur commit
   const beginFieldEdit = useCallback(() => {
     if (!editBaseRef.current) {
       editBaseRef.current = boardRef.current;
@@ -1880,7 +1865,7 @@ export function WhiteboardEditor({
       transition={{ duration: prefersReducedMotion ? 0 : 0.18 }}
       className="flex h-dvh w-full flex-col overflow-hidden bg-paper text-ink"
     >
-      {/* Compact top toolbar */}
+
       <header className="z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-rule bg-paper/95 px-3 py-2 sm:px-4">
         <div className="flex min-w-0 items-center gap-2">
           <Link
@@ -1908,7 +1893,6 @@ export function WhiteboardEditor({
           />
         </div>
 
-        {/* General-purpose whiteboard palette */}
         {!isPreviewing && (
           <div
             className="order-3 flex w-full items-center gap-1 overflow-x-auto pb-0.5 lg:order-2 lg:w-auto lg:pb-0"
@@ -1938,7 +1922,6 @@ export function WhiteboardEditor({
 
             <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-rule-strong" />
 
-            {/* Compact ink color selector */}
             <div className="flex shrink-0 items-center gap-1" role="group" aria-label="Ink color">
               {(
                 [
@@ -1967,7 +1950,6 @@ export function WhiteboardEditor({
           </div>
         )}
 
-        {/* Right controls: Undo/Redo, Guided View, Preview, Saved status */}
         <div className="order-2 flex items-center gap-1.5 lg:order-3">
           {!isPreviewing && (
             <>
@@ -2094,7 +2076,6 @@ export function WhiteboardEditor({
         </div>
       </header>
 
-      {/* Conflict or save-failed recovery bar for cloud drafts */}
       {storageMode === "cloud" && conflictInfo && (
         <div
           role="alert"
@@ -2140,9 +2121,8 @@ export function WhiteboardEditor({
         </div>
       )}
 
-      {/* Main workspace: Canvas + optional Guided View drawer */}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        {/* Infinite whiteboard canvas */}
+
         <div ref={canvasRef} className="relative min-w-0 flex-1 overflow-hidden bg-sheet">
           <svg
             width={viewport.width}
@@ -2157,7 +2137,6 @@ export function WhiteboardEditor({
           >
             <WhiteboardDefs idPrefix={idPrefix} />
 
-            {/* Warm paper base + subtle grain texture */}
             <rect x="0" y="0" width={viewport.width} height={viewport.height} fill="#FCFBF8" />
             <rect
               x="0"
@@ -2168,7 +2147,6 @@ export function WhiteboardEditor({
               opacity="0.04"
             />
 
-            {/* Camera-transformed world layer */}
             <g transform={`translate(${camera.x}, ${camera.y}) scale(${camera.zoom})`}>
               <rect
                 x="-4000"
@@ -2187,7 +2165,6 @@ export function WhiteboardEditor({
                 activeStepBadge={displayedStepBadge}
               />
 
-              {/* Single-object selection box + 4 corner resize handles */}
               {!isPreviewing && singleSelected && singleBounds && (
                 <g>
                   <rect
@@ -2230,7 +2207,6 @@ export function WhiteboardEditor({
                 </g>
               )}
 
-              {/* Arrow endpoint drag handles */}
               {!isPreviewing &&
                 singleSelected &&
                 singleSelected.type === "arrow" &&
@@ -2263,7 +2239,6 @@ export function WhiteboardEditor({
                   </g>
                 )}
 
-              {/* Multi-selection bounding box */}
               {!isPreviewing && multiSelectionBounds && (
                 <rect
                   x={multiSelectionBounds.x - 6}
@@ -2279,7 +2254,6 @@ export function WhiteboardEditor({
                 />
               )}
 
-              {/* Marquee drag selection box */}
               {marqueeRect && (
                 <rect
                   x={marqueeRect.x}
@@ -2296,7 +2270,6 @@ export function WhiteboardEditor({
             </g>
           </svg>
 
-          {/* Blank board guidance — disappears immediately once user starts working */}
           {isHydrated && board.elements.length === 0 && (
             <div className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center px-4">
               <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 rounded-sm border border-rule-strong bg-paper/95 px-4 py-2 text-xs text-ink-muted shadow-[0_6px_20px_-12px_rgba(27,26,23,0.18)]">
@@ -2318,7 +2291,6 @@ export function WhiteboardEditor({
             </div>
           )}
 
-          {/* Frame-area / Reframing instruction banner */}
           {(tool === "frame" || reframingStep) && (
             <div className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center px-4">
               <div className="pointer-events-auto flex flex-wrap items-center gap-2.5 rounded-sm border border-cobalt/40 bg-cobalt-tint px-3.5 py-2 font-mono text-[11px] text-cobalt shadow-[0_6px_20px_-12px_rgba(27,77,255,0.22)]">
@@ -2351,7 +2323,6 @@ export function WhiteboardEditor({
             </div>
           )}
 
-          {/* Small floating selection inspector (edit mode only) */}
           <AnimatePresence>
             {!isPreviewing && selectedElements.length > 0 && (
               <motion.aside
@@ -2378,7 +2349,6 @@ export function WhiteboardEditor({
                       </button>
                     </div>
 
-                    {/* Label / Text input */}
                     {(singleSelected.type === "rectangle" ||
                       singleSelected.type === "ellipse") && (
                       <div>
@@ -2484,7 +2454,6 @@ export function WhiteboardEditor({
                       </div>
                     )}
 
-                    {/* Ink color row */}
                     <div className="flex items-center justify-between border-t border-rule pt-2">
                       <span className="font-mono text-[10px] text-ink-subtle">Ink</span>
                       <div className="flex items-center gap-1.5">
@@ -2517,7 +2486,6 @@ export function WhiteboardEditor({
                       </div>
                     </div>
 
-                    {/* Quick Guided View button */}
                     <button
                       type="button"
                       onClick={() =>
@@ -2565,7 +2533,6 @@ export function WhiteboardEditor({
             )}
           </AnimatePresence>
 
-          {/* Compact bottom-left zoom & Fit to content bar */}
           {!isPreviewing && (
             <div
               className="absolute bottom-3 left-3 z-10 flex items-center gap-1 rounded-sm border border-rule-strong bg-paper/95 p-1 shadow-[0_1px_2px_rgba(27,26,23,0.06)]"
@@ -2604,7 +2571,6 @@ export function WhiteboardEditor({
 
         </div>
 
-        {/* Guided View authoring side panel (slide-over on mobile, docked on md+) */}
         {guidedOpen && (
           <aside
             aria-label="Guided View walkthrough editor"
@@ -2640,7 +2606,6 @@ export function WhiteboardEditor({
               </div>
             </div>
 
-            {/* Add step / Frame area actions */}
             <div className="flex items-center gap-1.5 border-b border-rule px-3.5 py-2.5">
               <button
                 type="button"
@@ -2670,7 +2635,6 @@ export function WhiteboardEditor({
               </button>
             </div>
 
-            {/* Shot-framing draft confirmation card */}
             {pendingStepDraft && (
               <div className="border-b border-cobalt/35 bg-cobalt-tint/55 p-3">
                 <div className="mb-1.5 flex items-center justify-between">
@@ -2739,7 +2703,6 @@ export function WhiteboardEditor({
               </div>
             )}
 
-            {/* Step list */}
             <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
               {board.steps.length === 0 && !pendingStepDraft ? (
                 <div className="rounded-sm border border-dashed border-rule-strong bg-sheet/70 p-3.5 text-xs leading-relaxed text-ink-muted">
@@ -2854,7 +2817,6 @@ export function WhiteboardEditor({
               )}
             </div>
 
-            {/* Footer utilities */}
             <div className="flex items-center justify-between border-t border-rule px-3.5 py-2 font-mono text-[10px] text-ink-subtle">
               <button
                 type="button"
@@ -2881,6 +2843,7 @@ export function WhiteboardEditor({
         boardTitle={boardTitle}
         localBoardId={storageMode === "local" ? boardId : undefined}
         isSignedIn={isSignedIn}
+        authConfigured={authConfigured}
         cloudPublish={cloudPublishProps}
         onPrepareGuestPublish={handlePrepareGuestPublish}
         onImportLocalAndPublish={handleImportLocalAndPublish}

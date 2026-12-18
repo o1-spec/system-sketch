@@ -20,7 +20,7 @@ export function LandingPageClient() {
 
   return (
     <div className="min-h-screen bg-paper text-ink">
-      {/* Minimal wordmark header */}
+
       <header className="mx-auto flex w-full max-w-[1380px] items-center justify-between px-5 pt-6 pb-4 sm:px-8 lg:px-10 lg:pt-8">
         <Link
           href="/"
@@ -82,10 +82,9 @@ export function LandingPageClient() {
         </div>
       </header>
 
-      {/* Asymmetrical hero + live 3-step whiteboard walkthrough */}
       <main className="mx-auto w-full max-w-[1380px] px-5 pt-6 pb-16 sm:px-8 lg:px-10 lg:pt-10 lg:pb-24">
         <div className="grid grid-cols-1 items-start gap-9 lg:grid-cols-12 lg:gap-10 xl:gap-12">
-          {/* Left column */}
+
           <motion.div
             initial={prefersReducedMotion ? false : { opacity: 0.9, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
@@ -153,7 +152,6 @@ export function LandingPageClient() {
             </div>
           </motion.div>
 
-          {/* Right column: live general-purpose board demo */}
           <motion.div
             initial={prefersReducedMotion ? false : { opacity: 0.92, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -172,7 +170,6 @@ export function LandingPageClient() {
           </motion.div>
         </div>
 
-        {/* Short closing section */}
         <section
           aria-labelledby="closing-heading"
           className="mt-16 border-t border-rule pt-12 lg:mt-24 lg:pt-16"
@@ -211,7 +208,6 @@ export function LandingPageClient() {
         </section>
       </main>
 
-      {/* Quiet architectural colophon */}
       <footer className="mx-auto flex w-full max-w-[1380px] flex-wrap items-center justify-between gap-2 border-t border-rule px-5 py-6 text-xs text-ink-subtle sm:px-8 lg:px-10">
         <span className="font-display font-medium text-ink">System Sketch</span>
         <span className="font-mono text-[11px]">

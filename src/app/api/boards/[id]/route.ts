@@ -1,56 +1,65 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { mapBoardRow, type BoardDbRow } from "@/lib/supabase/mappers";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { isSameOriginRequest } from "@/lib/auth/csrf";
+import { mapBoardRow, type BoardDbRow } from "@/lib/auth/mappers";
+import { getServerAuthSession, isAppAuthConfigured } from "@/lib/auth/session";
+import { getPool } from "@/lib/db";
 
-const NO_STORE_HEADERS = { "Cache-Control": "no-store, max-age=0" };
+const NO_STORE = { "Cache-Control": "no-store, max-age=0" };
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(
   _request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) {
-    return NextResponse.json(
-      { error: "Supabase is not configured." },
-      { status: 503, headers: NO_STORE_HEADERS }
-    );
-  }
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError || !user) {
-    return NextResponse.json(
-      { error: "Unauthorized" },
-      { status: 401, headers: NO_STORE_HEADERS }
-    );
-  }
-
-  const { data, error } = await supabase
-    .from("boards")
-    .select("*")
-    .eq("id", id)
-    .eq("owner_id", user.id)
-    .maybeSingle();
-
-  if (error) {
-    return NextResponse.json(
-      { error: error.message },
-      { status: 500, headers: NO_STORE_HEADERS }
-    );
-  }
-  if (!data) {
+  if (!UUID_RE.test(id)) {
     return NextResponse.json(
       { error: "Board not found." },
-      { status: 404, headers: NO_STORE_HEADERS }
+      { status: 404, headers: NO_STORE }
+    );
+  }
+
+  if (!isAppAuthConfigured()) {
+    return NextResponse.json(
+      { error: "Database is not configured." },
+      { status: 503, headers: NO_STORE }
+    );
+  }
+
+  const session = await getServerAuthSession();
+  if (!session) {
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401, headers: NO_STORE }
+    );
+  }
+
+  const pool = getPool();
+  if (!pool) {
+    return NextResponse.json(
+      { error: "Database is not configured." },
+      { status: 503, headers: NO_STORE }
+    );
+  }
+
+  const { rows } = await pool.query<BoardDbRow>(
+    `select * from public.boards
+     where id = $1 and owner_id = $2
+     limit 1`,
+    [id, session.user.id]
+  );
+
+  if (!rows[0]) {
+    return NextResponse.json(
+      { error: "Board not found." },
+      { status: 404, headers: NO_STORE }
     );
   }
 
   return NextResponse.json(
-    { board: mapBoardRow(data as BoardDbRow) },
-    { headers: NO_STORE_HEADERS }
+    { board: mapBoardRow(rows[0]) },
+    { headers: NO_STORE }
   );
 }
 
@@ -58,23 +67,33 @@ export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { id } = await context.params;
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) {
+  if (!isSameOriginRequest(request)) {
     return NextResponse.json(
-      { error: "Supabase is not configured." },
-      { status: 503, headers: NO_STORE_HEADERS }
+      { error: "Cross-origin requests are not allowed." },
+      { status: 403, headers: NO_STORE }
     );
   }
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError || !user) {
+  const { id } = await context.params;
+  if (!UUID_RE.test(id)) {
+    return NextResponse.json(
+      { error: "Board not found." },
+      { status: 404, headers: NO_STORE }
+    );
+  }
+
+  if (!isAppAuthConfigured()) {
+    return NextResponse.json(
+      { error: "Database is not configured." },
+      { status: 503, headers: NO_STORE }
+    );
+  }
+
+  const session = await getServerAuthSession();
+  if (!session) {
     return NextResponse.json(
       { error: "Unauthorized" },
-      { status: 401, headers: NO_STORE_HEADERS }
+      { status: 401, headers: NO_STORE }
     );
   }
 
@@ -89,44 +108,41 @@ export async function PATCH(
   } catch {
     return NextResponse.json(
       { error: "Invalid JSON payload." },
-      { status: 400, headers: NO_STORE_HEADERS }
+      { status: 400, headers: NO_STORE }
     );
   }
 
-  // Title-only rename (used from My Boards) or full optimistic-concurrency draft save
+  const pool = getPool();
+  if (!pool) {
+    return NextResponse.json(
+      { error: "Database is not configured." },
+      { status: 503, headers: NO_STORE }
+    );
+  }
+
   if (
     typeof body.title === "string" &&
     body.elements === undefined &&
     body.steps === undefined &&
     body.expectedRevision === undefined
   ) {
-    const { data, error } = await supabase
-      .from("boards")
-      .update({
-        title: body.title.trim().slice(0, 140) || "Untitled Board",
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", id)
-      .eq("owner_id", user.id)
-      .select("*")
-      .maybeSingle();
-
-    if (error) {
-      return NextResponse.json(
-        { error: error.message },
-        { status: 500, headers: NO_STORE_HEADERS }
-      );
-    }
-    if (!data) {
+    const nextTitle = body.title.trim().slice(0, 140) || "Untitled Board";
+    const { rows } = await pool.query<BoardDbRow>(
+      `update public.boards
+       set title = $1, updated_at = now()
+       where id = $2 and owner_id = $3
+       returning *`,
+      [nextTitle, id, session.user.id]
+    );
+    if (!rows[0]) {
       return NextResponse.json(
         { error: "Board not found." },
-        { status: 404, headers: NO_STORE_HEADERS }
+        { status: 404, headers: NO_STORE }
       );
     }
-
     return NextResponse.json(
-      { board: mapBoardRow(data as BoardDbRow) },
-      { headers: NO_STORE_HEADERS }
+      { board: mapBoardRow(rows[0]) },
+      { headers: NO_STORE }
     );
   }
 
@@ -137,117 +153,137 @@ export async function PATCH(
   ) {
     return NextResponse.json(
       { error: "expectedRevision, elements, and steps are required." },
-      { status: 400, headers: NO_STORE_HEADERS }
+      { status: 400, headers: NO_STORE }
     );
   }
 
-  const { data: rpcRows, error: rpcError } = await supabase.rpc(
-    "save_board_draft",
-    {
-      p_board_id: id,
-      p_expected_revision: body.expectedRevision,
-      p_title:
-        typeof body.title === "string" && body.title.trim()
-          ? body.title.trim().slice(0, 140)
-          : "Untitled Board",
-      p_elements: body.elements,
-      p_steps: body.steps,
-    }
+  const nextTitle =
+    typeof body.title === "string" && body.title.trim()
+      ? body.title.trim().slice(0, 140)
+      : "Untitled Board";
+
+  const { rows } = await pool.query<BoardDbRow>(
+    `update public.boards
+     set title = $1,
+         elements = $2::jsonb,
+         steps = $3::jsonb,
+         revision = revision + 1,
+         updated_at = now()
+     where id = $4
+       and owner_id = $5
+       and revision = $6
+     returning *`,
+    [
+      nextTitle,
+      JSON.stringify(body.elements),
+      JSON.stringify(body.steps),
+      id,
+      session.user.id,
+      body.expectedRevision,
+    ]
   );
 
-  if (rpcError) {
-    return NextResponse.json(
-      { error: rpcError.message },
-      { status: 500, headers: NO_STORE_HEADERS }
+  if (!rows[0]) {
+    const existing = await pool.query<{
+      id: string;
+      revision: number;
+      updated_at: string | Date;
+    }>(
+      `select id, revision, updated_at
+       from public.boards
+       where id = $1 and owner_id = $2
+       limit 1`,
+      [id, session.user.id]
     );
-  }
 
-  const updated = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
-  if (!updated) {
-    // Distinguish 404 (not owned / deleted) vs 409 (revision conflict)
-    const { data: current } = await supabase
-      .from("boards")
-      .select("id, revision, updated_at")
-      .eq("id", id)
-      .eq("owner_id", user.id)
-      .maybeSingle();
-
-    if (!current) {
+    if (!existing.rows[0]) {
       return NextResponse.json(
         { error: "Board not found." },
-        { status: 404, headers: NO_STORE_HEADERS }
+        { status: 404, headers: NO_STORE }
       );
     }
 
+    const row = existing.rows[0];
     return NextResponse.json(
       {
         error: "conflict",
-        serverRevision: Number(current.revision),
-        serverUpdatedAt: current.updated_at,
+        serverRevision: Number(row.revision),
+        serverUpdatedAt:
+          row.updated_at instanceof Date
+            ? row.updated_at.toISOString()
+            : String(row.updated_at),
       },
-      { status: 409, headers: NO_STORE_HEADERS }
+      { status: 409, headers: NO_STORE }
     );
   }
 
+  const updated = mapBoardRow(rows[0]);
   return NextResponse.json(
     {
-      revision: Number(updated.revision),
+      revision: updated.revision,
       title: updated.title,
-      publicSlug: updated.public_slug ?? null,
-      publishedRevision:
-        updated.published_revision !== null &&
-        updated.published_revision !== undefined
-          ? Number(updated.published_revision)
-          : null,
-      publishedAt: updated.published_at ?? null,
-      updatedAt: updated.updated_at,
+      publicSlug: updated.publicSlug,
+      publishedRevision: updated.publishedRevision,
+      publishedAt: updated.publishedAt,
+      updatedAt: updated.updatedAt,
     },
-    { headers: NO_STORE_HEADERS }
+    { headers: NO_STORE }
   );
 }
 
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  if (!isSameOriginRequest(request)) {
+    return NextResponse.json(
+      { error: "Cross-origin requests are not allowed." },
+      { status: 403, headers: NO_STORE }
+    );
+  }
+
   const { id } = await context.params;
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) {
-    return NextResponse.json(
-      { error: "Supabase is not configured." },
-      { status: 503, headers: NO_STORE_HEADERS }
-    );
-  }
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError || !user) {
-    return NextResponse.json(
-      { error: "Unauthorized" },
-      { status: 401, headers: NO_STORE_HEADERS }
-    );
-  }
-
-  const { error, count } = await supabase
-    .from("boards")
-    .delete({ count: "exact" })
-    .eq("id", id)
-    .eq("owner_id", user.id);
-
-  if (error) {
-    return NextResponse.json(
-      { error: error.message },
-      { status: 500, headers: NO_STORE_HEADERS }
-    );
-  }
-  if (count === 0) {
+  if (!UUID_RE.test(id)) {
     return NextResponse.json(
       { error: "Board not found." },
-      { status: 404, headers: NO_STORE_HEADERS }
+      { status: 404, headers: NO_STORE }
     );
   }
 
-  return NextResponse.json({ deleted: true }, { headers: NO_STORE_HEADERS });
+  if (!isAppAuthConfigured()) {
+    return NextResponse.json(
+      { error: "Database is not configured." },
+      { status: 503, headers: NO_STORE }
+    );
+  }
+
+  const session = await getServerAuthSession();
+  if (!session) {
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401, headers: NO_STORE }
+    );
+  }
+
+  const pool = getPool();
+  if (!pool) {
+    return NextResponse.json(
+      { error: "Database is not configured." },
+      { status: 503, headers: NO_STORE }
+    );
+  }
+
+  const result = await pool.query(
+    `delete from public.boards where id = $1 and owner_id = $2`,
+    [id, session.user.id]
+  );
+
+  if (!result.rowCount) {
+    return NextResponse.json(
+      { error: "Board not found." },
+      { status: 404, headers: NO_STORE }
+    );
+  }
+
+  return NextResponse.json({ deleted: true }, { headers: NO_STORE });
 }

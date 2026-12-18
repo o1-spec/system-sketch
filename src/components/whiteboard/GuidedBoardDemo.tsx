@@ -57,7 +57,6 @@ export const GuidedBoardDemo = forwardRef<
   const [camera, setCamera] = useState<Camera>(targetCamera);
   const cameraRef = useRef<Camera>(targetCamera);
 
-  // Track responsive container dimensions
   useEffect(() => {
     const el = canvasBoxRef.current;
     if (!el) return;
@@ -75,7 +74,6 @@ export const GuidedBoardDemo = forwardRef<
     return () => observer.disconnect();
   }, []);
 
-  // Animate camera smoothly to each step's focus area (or jump immediately if reduced motion)
   useEffect(() => {
     const from = cameraRef.current;
     const to = targetCamera;
@@ -138,7 +136,7 @@ export const GuidedBoardDemo = forwardRef<
       aria-label="Interactive whiteboard walkthrough demo"
       className="w-full overflow-hidden rounded-md border border-rule-strong bg-sheet shadow-[0_1px_2px_rgba(27,26,23,0.04),0_14px_34px_-22px_rgba(27,26,23,0.14)]"
     >
-      {/* Top sheet header with step tabs */}
+
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule bg-paper/85 px-4 py-2.5 sm:px-5">
         <div
           className="flex flex-wrap items-center gap-1.5"
@@ -177,7 +175,6 @@ export const GuidedBoardDemo = forwardRef<
         </span>
       </div>
 
-      {/* Interactive whiteboard viewport */}
       <div
         ref={canvasBoxRef}
         className="relative h-[340px] w-full overflow-hidden bg-sheet sm:h-[420px] lg:h-[460px]"
@@ -192,7 +189,6 @@ export const GuidedBoardDemo = forwardRef<
         >
           <WhiteboardDefs idPrefix={idPrefix} />
 
-          {/* Paper base + subtle grain */}
           <rect
             x="0"
             y="0"
@@ -209,11 +205,10 @@ export const GuidedBoardDemo = forwardRef<
             opacity="0.04"
           />
 
-          {/* Camera-transformed world layer */}
           <g
             transform={`translate(${camera.x}, ${camera.y}) scale(${camera.zoom})`}
           >
-            {/* Infinite-feel drafting grid in world space */}
+
             <rect
               x="-2400"
               y="-2400"
@@ -232,7 +227,6 @@ export const GuidedBoardDemo = forwardRef<
         </svg>
       </div>
 
-      {/* Anchored caption & Back / Next controls */}
       <div className="border-t border-rule bg-paper/80 px-4 py-4 sm:px-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
           <div className="min-w-0 flex-1" aria-live="polite" aria-atomic="true">

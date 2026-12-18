@@ -2,10 +2,10 @@ import { NextResponse, type NextRequest } from "next/server";
 import {
   mapPublishedRow,
   type PublishedBoardDbRow,
-} from "@/lib/supabase/mappers";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+} from "@/lib/auth/mappers";
+import { getPool, isDatabaseConfigured } from "@/lib/db";
 
-const NO_STORE_HEADERS = {
+const NO_STORE = {
   "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
 };
 
@@ -17,42 +17,42 @@ export async function GET(
   if (!slug || slug.length > 64) {
     return NextResponse.json(
       { error: "Published board not found." },
-      { status: 404, headers: NO_STORE_HEADERS }
+      { status: 404, headers: NO_STORE }
     );
   }
 
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) {
+  if (!isDatabaseConfigured()) {
     return NextResponse.json(
-      { error: "Supabase is not configured." },
-      { status: 503, headers: NO_STORE_HEADERS }
+      { error: "Database is not configured." },
+      { status: 503, headers: NO_STORE }
     );
   }
 
-  const { data, error } = await supabase
-    .from("published_boards")
-    .select(
-      "slug, title, elements, steps, published_revision, published_at, updated_at"
-    )
-    .eq("slug", slug)
-    .maybeSingle();
-
-  if (error) {
+  const pool = getPool();
+  if (!pool) {
     return NextResponse.json(
-      { error: error.message },
-      { status: 500, headers: NO_STORE_HEADERS }
+      { error: "Database is not configured." },
+      { status: 503, headers: NO_STORE }
     );
   }
 
-  if (!data) {
+  const { rows } = await pool.query<PublishedBoardDbRow>(
+    `select slug, title, elements, steps, published_revision, published_at, updated_at
+     from public.published_boards
+     where slug = $1
+     limit 1`,
+    [slug]
+  );
+
+  if (!rows[0]) {
     return NextResponse.json(
       { error: "This board is not published or is no longer available." },
-      { status: 404, headers: NO_STORE_HEADERS }
+      { status: 404, headers: NO_STORE }
     );
   }
 
   return NextResponse.json(
-    { snapshot: mapPublishedRow(data as PublishedBoardDbRow) },
-    { headers: NO_STORE_HEADERS }
+    { snapshot: mapPublishedRow(rows[0]) },
+    { headers: NO_STORE }
   );
 }

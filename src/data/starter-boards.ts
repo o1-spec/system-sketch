@@ -143,7 +143,7 @@ export const STARTER_BOARDS: StarterBoardTemplate[] = [
     description: "Three-phase timeline with deliverables, milestones, and handoffs.",
     tag: "Planning",
     elements: [
-      // Column headers & frames
+
       {
         id: "rm-col-1",
         type: "rectangle",
@@ -213,7 +213,7 @@ export const STARTER_BOARDS: StarterBoardTemplate[] = [
         variant: "mono",
         stroke: "muted",
       },
-      // Deliverables
+
       {
         id: "rm-card-1",
         type: "rectangle",
@@ -269,7 +269,7 @@ export const STARTER_BOARDS: StarterBoardTemplate[] = [
         fill: "cobalt-tint",
         stroke: "cobalt",
       },
-      // Dependency arrows
+
       {
         id: "rm-arrow-1",
         type: "arrow",

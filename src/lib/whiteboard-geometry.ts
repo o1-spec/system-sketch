@@ -21,7 +21,6 @@ export function isShapeElement(
   return el.type === "rectangle" || el.type === "ellipse";
 }
 
-/** Returns axis-aligned bounding box in world coordinates for any element. */
 export function getElementBounds(
   el: WhiteboardElement,
   allElements?: WhiteboardElement[]
@@ -57,7 +56,6 @@ export function getElementBounds(
     };
   }
 
-  // Arrow
   const { start, end } = resolveArrowEndpoints(el, allElements ?? []);
   const minX = Math.min(start.x, end.x);
   const minY = Math.min(start.y, end.y);
@@ -71,7 +69,6 @@ export function getElementBounds(
   };
 }
 
-/** Computes the union bounding box of a list of elements. */
 export function getSelectionBounds(
   elements: WhiteboardElement[],
   allElements?: WhiteboardElement[]
@@ -98,11 +95,6 @@ export function getSelectionBounds(
   };
 }
 
-/**
- * Computes the perimeter intersection point on a rectangle or ellipse
- * from its center toward a target point, keeping attached arrows cleanly
- * anchored to the outer edge as shapes move or resize.
- */
 function getShapeBoundaryPoint(
   shape: RectangleElement | EllipseElement,
   toward: Point,
@@ -128,7 +120,6 @@ function getShapeBoundaryPoint(
     };
   }
 
-  // Rectangle ray intersection
   const scaleX = dx !== 0 ? hw / Math.abs(dx) : Infinity;
   const scaleY = dy !== 0 ? hh / Math.abs(dy) : Infinity;
   const scale = Math.min(scaleX, scaleY);
@@ -139,7 +130,6 @@ function getShapeBoundaryPoint(
   };
 }
 
-/** Resolves live world start/end points for an arrow, honoring shape bindings. */
 export function resolveArrowEndpoints(
   arrow: ArrowElement,
   elements: WhiteboardElement[]
@@ -183,7 +173,6 @@ export function resolveArrowEndpoints(
   return { start, end };
 }
 
-/** Finds a shape containing (or within margin of) a world point for arrow snapping. */
 export function findShapeAtPoint(
   point: Point,
   elements: WhiteboardElement[],
@@ -205,7 +194,6 @@ export function findShapeAtPoint(
   return null;
 }
 
-/** Distance from point P to line segment AB (used for arrow hit-testing). */
 export function pointToSegmentDistance(p: Point, a: Point, b: Point): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
@@ -216,7 +204,6 @@ export function pointToSegmentDistance(p: Point, a: Point, b: Point): number {
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }
 
-/** Hit-tests all elements from top-most to bottom-most at a world point. */
 export function hitTestElement(
   point: Point,
   elements: WhiteboardElement[],
@@ -268,7 +255,6 @@ export function rectsIntersect(a: Rect, b: Rect): boolean {
   );
 }
 
-/** Converts an array of freehand points into a smooth quadratic SVG path. */
 export function pointsToSmoothPath(points: Point[]): string {
   if (points.length === 0) return "";
   if (points.length === 1) {
@@ -289,7 +275,6 @@ export function pointsToSmoothPath(points: Point[]): string {
   return d;
 }
 
-/** Computes a camera { x, y, zoom } that frames a target world Rect nicely inside a viewport. */
 export function computeCameraForRect(
   rect: Rect,
   viewportWidth: number,

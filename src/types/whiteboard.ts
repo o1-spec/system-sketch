@@ -30,7 +30,7 @@ export interface Camera {
 
 export interface ArrowBinding {
   elementId: string;
-  /** Normalized point relative to shape bounds (0..1) or center-ray attachment */
+
   rx: number;
   ry: number;
 }

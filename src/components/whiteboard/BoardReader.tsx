@@ -89,7 +89,6 @@ export function BoardReader({
     cameraRef.current = camera;
   }, [camera]);
 
-  // Measure the unobstructed canvas box (which automatically shrinks cleanly above the docked caption bar)
   useEffect(() => {
     const el = canvasBoxRef.current;
     if (!el) return;
@@ -162,7 +161,6 @@ export function BoardReader({
     [fullBoardBounds, computeAndMoveToRect, animateCameraTo]
   );
 
-  // Frame active step whenever walkthrough state, step index, or viewport changes
   useEffect(() => {
     const immediate = !hasInitializedCameraRef.current;
     const frame = window.requestAnimationFrame(() => {
@@ -214,7 +212,6 @@ export function BoardReader({
     [animateCameraTo, viewport.width, viewport.height]
   );
 
-  // Keyboard navigation
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
@@ -268,7 +265,6 @@ export function BoardReader({
     onExitPreview,
   ]);
 
-  // Pointer pan & two-finger touch pinch-to-zoom
   const handlePointerDown = useCallback(
     (event: ReactPointerEvent<SVGSVGElement>) => {
       cameraAnimRef.current?.stop();
@@ -405,7 +401,7 @@ export function BoardReader({
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-paper text-ink">
-      {/* Quiet reader top bar */}
+
       <header className="z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-rule bg-paper/95 px-3.5 py-2 sm:px-5">
         <div className="flex items-center gap-2.5">
           {mode === "view" ? (
@@ -503,7 +499,6 @@ export function BoardReader({
         </div>
       </header>
 
-      {/* Main unobstructed board viewport */}
       <div
         ref={canvasBoxRef}
         className="relative min-h-0 flex-1 overflow-hidden bg-sheet"
@@ -527,7 +522,6 @@ export function BoardReader({
         >
           <WhiteboardDefs idPrefix={idPrefix} />
 
-          {/* Paper surface + subtle grain */}
           <rect
             x="0"
             y="0"
@@ -572,7 +566,6 @@ export function BoardReader({
           </div>
         )}
 
-        {/* Compact pan/zoom/fit controls */}
         <div
           className="absolute bottom-3 left-3 z-10 flex items-center gap-1 rounded-sm border border-rule-strong bg-paper/95 p-1 shadow-[0_1px_2px_rgba(27,26,23,0.06)]"
           role="group"
@@ -609,7 +602,6 @@ export function BoardReader({
         </div>
       </div>
 
-      {/* Docked bottom walkthrough playback bar (never covers the canvas area on mobile or desktop) */}
       <AnimatePresence initial={false}>
         {activeStep && (
           <motion.div

@@ -1,74 +1,83 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { mapBoardRow, type BoardDbRow } from "@/lib/supabase/mappers";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { isSameOriginRequest } from "@/lib/auth/csrf";
+import { mapBoardRow, type BoardDbRow } from "@/lib/auth/mappers";
+import { getServerAuthSession, isAppAuthConfigured } from "@/lib/auth/session";
+import { getPool } from "@/lib/db";
 
-const NO_STORE_HEADERS = { "Cache-Control": "no-store, max-age=0" };
+const NO_STORE = { "Cache-Control": "no-store, max-age=0" };
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { id } = await context.params;
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) {
+  if (!isSameOriginRequest(request)) {
     return NextResponse.json(
-      { error: "Supabase is not configured." },
-      { status: 503, headers: NO_STORE_HEADERS }
+      { error: "Cross-origin requests are not allowed." },
+      { status: 403, headers: NO_STORE }
     );
   }
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError || !user) {
+  const { id } = await context.params;
+  if (!UUID_RE.test(id)) {
+    return NextResponse.json(
+      { error: "Board not found." },
+      { status: 404, headers: NO_STORE }
+    );
+  }
+
+  if (!isAppAuthConfigured()) {
+    return NextResponse.json(
+      { error: "Database is not configured." },
+      { status: 503, headers: NO_STORE }
+    );
+  }
+
+  const session = await getServerAuthSession();
+  if (!session) {
     return NextResponse.json(
       { error: "Unauthorized" },
-      { status: 401, headers: NO_STORE_HEADERS }
+      { status: 401, headers: NO_STORE }
     );
   }
 
-  const { data: source, error: fetchError } = await supabase
-    .from("boards")
-    .select("*")
-    .eq("id", id)
-    .eq("owner_id", user.id)
-    .maybeSingle();
-
-  if (fetchError) {
+  const pool = getPool();
+  if (!pool) {
     return NextResponse.json(
-      { error: fetchError.message },
-      { status: 500, headers: NO_STORE_HEADERS }
+      { error: "Database is not configured." },
+      { status: 503, headers: NO_STORE }
     );
   }
+
+  const { rows: sourceRows } = await pool.query<BoardDbRow>(
+    `select * from public.boards where id = $1 and owner_id = $2 limit 1`,
+    [id, session.user.id]
+  );
+
+  const source = sourceRows[0];
   if (!source) {
     return NextResponse.json(
       { error: "Board not found." },
-      { status: 404, headers: NO_STORE_HEADERS }
+      { status: 404, headers: NO_STORE }
     );
   }
 
-  const { data: copy, error: insertError } = await supabase
-    .from("boards")
-    .insert({
-      owner_id: user.id,
-      title: `${source.title} (Copy)`.slice(0, 140),
-      elements: source.elements,
-      steps: source.steps,
-      source_local_id: null,
-    })
-    .select("*")
-    .single();
-
-  if (insertError || !copy) {
-    return NextResponse.json(
-      { error: insertError?.message ?? "Failed to duplicate board." },
-      { status: 500, headers: NO_STORE_HEADERS }
-    );
-  }
+  const copyTitle = `${source.title} (Copy)`.slice(0, 140);
+  const { rows: copyRows } = await pool.query<BoardDbRow>(
+    `insert into public.boards (owner_id, title, elements, steps, source_local_id)
+     values ($1, $2, $3::jsonb, $4::jsonb, null)
+     returning *`,
+    [
+      session.user.id,
+      copyTitle,
+      JSON.stringify(source.elements ?? []),
+      JSON.stringify(source.steps ?? []),
+    ]
+  );
 
   return NextResponse.json(
-    { board: mapBoardRow(copy as BoardDbRow) },
-    { status: 201, headers: NO_STORE_HEADERS }
+    { board: mapBoardRow(copyRows[0]) },
+    { status: 201, headers: NO_STORE }
   );
 }

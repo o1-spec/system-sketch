@@ -43,30 +43,7 @@ body {
   overflow-x: clip;
 }
 
-/* Crisp, high-contrast keyboard focus ring across all interactive elements */
 :focus-visible {
   outline: 2px solid var(--cobalt);
   outline-offset: 2px;
-}
-
-/* System Sketch React Flow theme overrides */
-.react-flow {
-  --xy-background-color: var(--sheet);
-  --xy-edge-stroke-default: #7e786c;
-  --xy-edge-stroke-selected-default: var(--cobalt);
-  --xy-connectionline-stroke-default: var(--cobalt);
-  --xy-selection-background-color: rgba(27, 77, 255, 0.06);
-  --xy-selection-border: 1px solid rgba(27, 77, 255, 0.45);
-}
-
-.react-flow__node:focus-visible {
-  outline: none;
-}
-
-.react-flow__handle {
-  transition:
-    transform 140ms ease,
-    background-color 140ms ease,
-    border-color 140ms ease,
-    opacity 140ms ease;
 }

@@ -6,12 +6,9 @@ import { useRouter } from "next/navigation";
 import { AccountMenu } from "@/components/auth/AccountMenu";
 import { ToastBanner } from "@/components/ui/ToastBanner";
 import {
-  extractAccountProfile,
   notifyAccountProfileUpdated,
   type AccountProfile,
 } from "@/lib/auth-user";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 interface PasswordFieldProps {
   id: string;
@@ -63,7 +60,11 @@ function PasswordField({
         <button
           type="button"
           onClick={() => setVisible((v) => !v)}
-          aria-label={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+          aria-label={
+            visible
+              ? `Hide ${label.toLowerCase()}`
+              : `Show ${label.toLowerCase()}`
+          }
           aria-pressed={visible}
           className="absolute top-1/2 right-1.5 -translate-y-1/2 cursor-pointer rounded-xs px-2 py-1 font-mono text-[10.5px] text-ink-muted hover:bg-sheet hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cobalt"
         >
@@ -81,18 +82,16 @@ function PasswordField({
 
 export function ProfilePageClient() {
   const router = useRouter();
-  const supabaseReady = isSupabaseConfigured();
 
+  const [configured, setConfigured] = useState(true);
   const [profile, setProfile] = useState<AccountProfile | null>(null);
-  const [loading, setLoading] = useState(supabaseReady);
+  const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Display name form state
   const [displayName, setDisplayName] = useState("");
   const [savingName, setSavingName] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
 
-  // Change password form state
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -104,21 +103,27 @@ export function ProfilePageClient() {
   const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
 
   useEffect(() => {
-    const supabase = createSupabaseBrowserClient();
-    if (!supabase) return;
-
     let active = true;
-    supabase.auth.getUser().then(({ data }) => {
-      if (!active) return;
-      if (!data.user) {
-        router.replace("/auth/sign-in?next=/profile");
-        return;
-      }
-      const extracted = extractAccountProfile(data.user);
-      setProfile(extracted);
-      setDisplayName(extracted.displayName);
-      setLoading(false);
-    });
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data: { configured?: boolean; user?: AccountProfile | null }) => {
+        if (!active) return;
+        if (data.configured === false) {
+          setConfigured(false);
+          setLoading(false);
+          return;
+        }
+        if (!data.user) {
+          router.replace("/auth/sign-in?next=/profile");
+          return;
+        }
+        setProfile(data.user);
+        setDisplayName(data.user.displayName);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (active) setLoading(false);
+      });
 
     return () => {
       active = false;
@@ -136,28 +141,29 @@ export function ProfilePageClient() {
       return;
     }
 
-    const supabase = createSupabaseBrowserClient();
-    if (!supabase) {
-      setNameError("Authentication is not configured in this environment.");
-      return;
-    }
-
     setSavingName(true);
     try {
-      const { data, error } = await supabase.auth.updateUser({
-        data: { display_name: trimmed },
+      const res = await fetch("/api/auth/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayName: trimmed }),
       });
 
-      if (error || !data.user) {
-        // Keep the user's typed name intact so they can retry
-        setNameError(error?.message || "Could not save your display name. Please try again.");
+      const data = (await res.json().catch(() => ({}))) as {
+        user?: AccountProfile;
+        error?: string;
+      };
+
+      if (!res.ok || !data.user) {
+        setNameError(
+          data.error || "Could not save your display name. Please try again."
+        );
         return;
       }
 
-      const updated = extractAccountProfile(data.user);
-      setProfile(updated);
-      setDisplayName(updated.displayName);
-      notifyAccountProfileUpdated(updated);
+      setProfile(data.user);
+      setDisplayName(data.user.displayName);
+      notifyAccountProfileUpdated(data.user);
       setToast("Display name saved");
     } catch {
       setNameError("Network error while saving your display name. Please retry.");
@@ -197,41 +203,39 @@ export function ProfilePageClient() {
 
     if (hasError) return;
 
-    const supabase = createSupabaseBrowserClient();
-    if (!supabase) {
-      setPasswordFormError("Authentication is not configured in this environment.");
-      return;
-    }
-
     setSavingPassword(true);
     try {
-      // Verify current password using Supabase Auth before updating
-      const { error: verifyError } = await supabase.auth.signInWithPassword({
-        email: profile.email,
-        password: currentPassword,
+      const res = await fetch("/api/auth/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword, newPassword }),
       });
 
-      if (verifyError) {
-        setCurrentPasswordError("Current password is incorrect.");
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        field?: string;
+        error?: string;
+      };
+
+      if (!res.ok) {
+        if (data.field === "currentPassword") {
+          setCurrentPasswordError(data.error || "Current password is incorrect.");
+        } else if (data.field === "newPassword") {
+          setNewPasswordError(data.error || "Invalid new password.");
+        } else {
+          setPasswordFormError(
+            data.error || "Could not update your password. Please try again."
+          );
+        }
         return;
       }
 
-      const { error: updateError } = await supabase.auth.updateUser({
-        password: newPassword,
-      });
-
-      if (updateError) {
-        setPasswordFormError(
-          updateError.message || "Could not update your password. Please try again."
-        );
-        return;
-      }
-
-      // Clear password fields and confirm clearly
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
-      setPasswordSuccess("Your password has been updated.");
+      setPasswordSuccess(
+        "Your password has been updated and older sessions have been signed out."
+      );
       setToast("Password updated");
     } catch {
       setPasswordFormError(
@@ -266,7 +270,7 @@ export function ProfilePageClient() {
       </header>
 
       <main className="mx-auto w-full max-w-2xl px-5 py-10 sm:px-8">
-        {!supabaseReady ? (
+        {!configured ? (
           <div className="rounded-md border border-rule-strong bg-sheet p-6">
             <p className="font-mono text-[10.5px] tracking-[0.12em] text-cobalt uppercase">
               Account settings
@@ -275,9 +279,10 @@ export function ProfilePageClient() {
               Accounts are not configured yet
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-              Set <span className="font-mono">NEXT_PUBLIC_SUPABASE_URL</span> and{" "}
-              <span className="font-mono">NEXT_PUBLIC_SUPABASE_ANON_KEY</span> to
-              enable profile settings and cloud boards.
+              Set <span className="font-mono">DATABASE_URL</span> and{" "}
+              <span className="font-mono">AUTH_JWT_SECRET</span> in{" "}
+              <span className="font-mono">.env.local</span> to enable profile
+              settings and cloud boards.
             </p>
             <div className="mt-5">
               <Link
@@ -307,7 +312,6 @@ export function ProfilePageClient() {
               </p>
             </div>
 
-            {/* Section 1: Display name & read-only email */}
             <section
               aria-labelledby="profile-details-heading"
               className="rounded-md border border-rule-strong bg-sheet p-5 shadow-[0_1px_2px_rgba(27,26,23,0.04)] sm:p-6"
@@ -392,7 +396,6 @@ export function ProfilePageClient() {
               </form>
             </section>
 
-            {/* Section 2: Change password */}
             <section
               aria-labelledby="change-password-heading"
               className="rounded-md border border-rule-strong bg-sheet p-5 shadow-[0_1px_2px_rgba(27,26,23,0.04)] sm:p-6"

@@ -161,18 +161,12 @@ export function saveBoard(record: StoredBoardRecord): void {
   writeIndex(index);
 }
 
-/**
- * Safely migrates a board saved by the previous single-board editor
- * (`system-sketch:whiteboard:v1`) into My Boards with a deterministic ID.
- * Safe to invoke repeatedly without ever creating duplicate entries.
- */
 export function migrateLegacyBoardIfNeeded(): void {
   if (typeof window === "undefined") return;
   try {
     const legacyRaw = window.localStorage.getItem(LEGACY_SINGLE_BOARD_KEY);
     if (!legacyRaw) return;
 
-    // Already migrated? Never duplicate.
     const index = readIndex();
     if (
       index.some((b) => b.id === LEGACY_MIGRATED_ID) ||
@@ -196,7 +190,6 @@ export function migrateLegacyBoardIfNeeded(): void {
       return;
     }
 
-    // Only migrate if there is actual content or walkthrough steps
     if (parsed.elements.length === 0 && parsed.steps.length === 0) {
       return;
     }
@@ -242,7 +235,6 @@ export function listBoards(): BoardListEntry[] {
     });
   }
 
-  // Recently edited boards first
   entries.sort(
     (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
   );

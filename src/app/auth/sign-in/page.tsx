@@ -1,60 +1,79 @@
 "use client";
 
-import { Suspense, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AuthShell } from "@/components/auth/AuthShell";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { isSupabaseConfigured, sanitizeNextPath } from "@/lib/supabase/config";
+import {
+  cleanupLegacyAuthStorage,
+  notifyAccountProfileUpdated,
+  type AccountProfile,
+} from "@/lib/auth-user";
+
+function sanitizeNext(raw: string | null): string {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return "/boards";
+  return raw;
+}
 
 function SignInForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextPath = sanitizeNextPath(searchParams.get("next"));
-  const urlError = searchParams.get("error");
+  const nextPath = sanitizeNext(searchParams.get("next"));
   const isResumingPublish = nextPath.includes("resumePublish=");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(() => {
-    if (urlError === "link_expired") {
-      return "That confirmation or sign-in link has expired or was already used. Sign in below or request a new link.";
-    }
-    if (urlError === "unconfigured") {
-      return "Cloud authentication is not configured in this environment yet.";
-    }
-    return null;
-  });
+  const [configured, setConfigured] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const configured = isSupabaseConfigured();
+  useEffect(() => {
+    cleanupLegacyAuthStorage();
+    let active = true;
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data: { configured?: boolean }) => {
+        if (active && data.configured === false) {
+          setConfigured(false);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (submitting) return;
     setErrorMessage(null);
-
-    const supabase = createSupabaseBrowserClient();
-    if (!supabase) {
-      setErrorMessage(
-        "Supabase Auth is not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY."
-      );
-      return;
-    }
-
     setSubmitting(true);
-    const { error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
-    setSubmitting(false);
 
-    if (error) {
-      setErrorMessage(error.message || "Invalid email or password.");
-      return;
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+
+      const data = (await res.json().catch(() => ({}))) as {
+        user?: AccountProfile;
+        error?: string;
+      };
+
+      if (!res.ok || !data.user) {
+        setErrorMessage(data.error || "Invalid email or password.");
+        return;
+      }
+
+      notifyAccountProfileUpdated(data.user);
+      router.push(nextPath);
+      router.refresh();
+    } catch {
+      setErrorMessage("Network error while signing in. Please try again.");
+    } finally {
+      setSubmitting(false);
     }
-
-    router.push(nextPath);
-    router.refresh();
   };
 
   return (
@@ -72,9 +91,9 @@ function SignInForm() {
           role="alert"
           className="mb-4 rounded-sm border border-cobalt/35 bg-cobalt-tint/60 p-3 text-xs leading-relaxed text-ink"
         >
-          Supabase credentials are not configured yet. Add{" "}
-          <span className="font-mono">NEXT_PUBLIC_SUPABASE_URL</span> and{" "}
-          <span className="font-mono">NEXT_PUBLIC_SUPABASE_ANON_KEY</span> to{" "}
+          Server authentication is not configured yet. Set{" "}
+          <span className="font-mono">DATABASE_URL</span> and{" "}
+          <span className="font-mono">AUTH_JWT_SECRET</span> in{" "}
           <span className="font-mono">.env.local</span> to enable accounts.
         </div>
       )}
@@ -109,20 +128,12 @@ function SignInForm() {
         </div>
 
         <div>
-          <div className="mb-1.5 flex items-center justify-between">
-            <label
-              htmlFor="signin-password"
-              className="font-mono text-[11px] text-ink-muted"
-            >
-              Password
-            </label>
-            <Link
-              href="/auth/forgot-password"
-              className="font-mono text-[11px] text-cobalt hover:underline"
-            >
-              Forgot password?
-            </Link>
-          </div>
+          <label
+            htmlFor="signin-password"
+            className="mb-1.5 block font-mono text-[11px] text-ink-muted"
+          >
+            Password
+          </label>
           <input
             id="signin-password"
             type="password"

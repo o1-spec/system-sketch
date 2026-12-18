@@ -1,44 +1,43 @@
 import { NextResponse } from "next/server";
+import { mapBoardRow, type BoardDbRow } from "@/lib/auth/mappers";
+import { getServerAuthSession, isAppAuthConfigured } from "@/lib/auth/session";
 import { buildBackupBundle } from "@/lib/backup-codec";
-import { mapBoardRow, type BoardDbRow } from "@/lib/supabase/mappers";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getPool } from "@/lib/db";
 
-const NO_STORE_HEADERS = { "Cache-Control": "no-store, max-age=0" };
+const NO_STORE = { "Cache-Control": "no-store, max-age=0" };
 
 export async function GET() {
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) {
+  if (!isAppAuthConfigured()) {
     return NextResponse.json(
-      { error: "Supabase is not configured." },
-      { status: 503, headers: NO_STORE_HEADERS }
+      { error: "Database is not configured." },
+      { status: 503, headers: NO_STORE }
     );
   }
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError || !user) {
+  const session = await getServerAuthSession();
+  if (!session) {
     return NextResponse.json(
       { error: "Unauthorized" },
-      { status: 401, headers: NO_STORE_HEADERS }
+      { status: 401, headers: NO_STORE }
     );
   }
 
-  const { data, error } = await supabase
-    .from("boards")
-    .select("*")
-    .eq("owner_id", user.id)
-    .order("updated_at", { ascending: false });
-
-  if (error) {
+  const pool = getPool();
+  if (!pool) {
     return NextResponse.json(
-      { error: error.message },
-      { status: 500, headers: NO_STORE_HEADERS }
+      { error: "Database is not configured." },
+      { status: 503, headers: NO_STORE }
     );
   }
 
-  const boards = ((data ?? []) as BoardDbRow[]).map(mapBoardRow);
+  const { rows } = await pool.query<BoardDbRow>(
+    `select * from public.boards
+     where owner_id = $1
+     order by updated_at desc`,
+    [session.user.id]
+  );
+
+  const boards = rows.map(mapBoardRow);
   const bundle = buildBackupBundle(
     boards.map((b) => ({
       title: b.title,
@@ -50,7 +49,7 @@ export async function GET() {
   return new NextResponse(JSON.stringify(bundle, null, 2), {
     status: 200,
     headers: {
-      ...NO_STORE_HEADERS,
+      ...NO_STORE,
       "Content-Type": "application/json",
       "Content-Disposition":
         'attachment; filename="system-sketch-cloud-backup.systemsketch-backup.json"',

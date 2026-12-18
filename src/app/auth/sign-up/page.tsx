@@ -1,39 +1,52 @@
 "use client";
 
-import { Suspense, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AuthShell } from "@/components/auth/AuthShell";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
-  getPublicSiteUrl,
-  isSupabaseConfigured,
-  sanitizeNextPath,
-} from "@/lib/supabase/config";
+  cleanupLegacyAuthStorage,
+  notifyAccountProfileUpdated,
+  type AccountProfile,
+} from "@/lib/auth-user";
+
+function sanitizeNext(raw: string | null): string {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return "/boards";
+  return raw;
+}
 
 function SignUpForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextPath = sanitizeNextPath(searchParams.get("next"));
+  const nextPath = sanitizeNext(searchParams.get("next"));
   const isResumingPublish = nextPath.includes("resumePublish=");
 
+  const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [configured, setConfigured] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [needsConfirmation, setNeedsConfirmation] = useState(false);
-  const [resending, setResending] = useState(false);
-  const [resendNotice, setResendNotice] = useState<string | null>(null);
 
-  const configured = isSupabaseConfigured();
-
-  const buildCallbackUrl = () => {
-    const origin = getPublicSiteUrl();
-    return `${origin}/auth/callback?next=${encodeURIComponent(nextPath)}`;
-  };
+  useEffect(() => {
+    cleanupLegacyAuthStorage();
+    let active = true;
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data: { configured?: boolean }) => {
+        if (active && data.configured === false) {
+          setConfigured(false);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (submitting) return;
     setErrorMessage(null);
 
     if (password.length < 8) {
@@ -41,111 +54,37 @@ function SignUpForm() {
       return;
     }
 
-    const supabase = createSupabaseBrowserClient();
-    if (!supabase) {
-      setErrorMessage(
-        "Supabase Auth is not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY."
-      );
-      return;
-    }
-
     setSubmitting(true);
-    const { data, error } = await supabase.auth.signUp({
-      email: email.trim(),
-      password,
-      options: {
-        emailRedirectTo: buildCallbackUrl(),
-      },
-    });
-    setSubmitting(false);
+    try {
+      const res = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: email.trim(),
+          password,
+          displayName: displayName.trim(),
+        }),
+      });
 
-    if (error) {
-      setErrorMessage(error.message || "Could not create your account.");
-      return;
-    }
+      const data = (await res.json().catch(() => ({}))) as {
+        user?: AccountProfile;
+        error?: string;
+      };
 
-    // If email confirmation is enabled, Supabase returns a user without an active session
-    if (data.user && !data.session) {
-      setNeedsConfirmation(true);
-      return;
-    }
+      if (!res.ok || !data.user) {
+        setErrorMessage(data.error || "Could not create your account.");
+        return;
+      }
 
-    router.push(nextPath);
-    router.refresh();
-  };
-
-  const handleResend = async () => {
-    setResendNotice(null);
-    const supabase = createSupabaseBrowserClient();
-    if (!supabase) return;
-
-    setResending(true);
-    const { error } = await supabase.auth.resend({
-      type: "signup",
-      email: email.trim(),
-      options: {
-        emailRedirectTo: buildCallbackUrl(),
-      },
-    });
-    setResending(false);
-
-    if (error) {
-      setResendNotice(error.message || "Could not resend confirmation email.");
-    } else {
-      setResendNotice("Confirmation email sent again. Check your inbox and spam folder.");
+      notifyAccountProfileUpdated(data.user);
+      router.push(nextPath);
+      router.refresh();
+    } catch {
+      setErrorMessage("Network error while creating your account. Please try again.");
+    } finally {
+      setSubmitting(false);
     }
   };
-
-  if (needsConfirmation) {
-    return (
-      <AuthShell
-        eyebrow="Confirm your email"
-        title="Check your email"
-        subtitle={`We sent a confirmation link to ${email.trim()}. Open it to activate your account${
-          isResumingPublish ? " and return to your board to finish publishing." : "."
-        }`}
-      >
-        <div className="space-y-4">
-          <div className="rounded-sm border border-rule bg-paper p-3.5 text-xs leading-relaxed text-ink-muted">
-            Your guest board remains safely stored on this device until you
-            confirm and sign in.
-          </div>
-
-          {resendNotice && (
-            <div
-              role="status"
-              className="rounded-sm border border-cobalt/35 bg-cobalt-tint/60 p-3 text-xs text-ink"
-            >
-              {resendNotice}
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={handleResend}
-            disabled={resending}
-            className="inline-flex h-10 w-full cursor-pointer items-center justify-center rounded-sm border border-rule-strong bg-paper px-4 text-sm font-medium text-ink hover:border-ink disabled:opacity-50"
-          >
-            {resending ? "Resending…" : "Resend confirmation email"}
-          </button>
-
-          <p className="pt-2 text-center text-xs text-ink-muted">
-            Already confirmed?{" "}
-            <Link
-              href={`/auth/sign-in${
-                nextPath !== "/boards"
-                  ? `?next=${encodeURIComponent(nextPath)}`
-                  : ""
-              }`}
-              className="font-medium text-cobalt hover:underline"
-            >
-              Sign in
-            </Link>
-          </p>
-        </div>
-      </AuthShell>
-    );
-  }
 
   return (
     <AuthShell
@@ -162,9 +101,9 @@ function SignUpForm() {
           role="alert"
           className="mb-4 rounded-sm border border-cobalt/35 bg-cobalt-tint/60 p-3 text-xs leading-relaxed text-ink"
         >
-          Supabase credentials are not configured yet. Add{" "}
-          <span className="font-mono">NEXT_PUBLIC_SUPABASE_URL</span> and{" "}
-          <span className="font-mono">NEXT_PUBLIC_SUPABASE_ANON_KEY</span> to{" "}
+          Server authentication is not configured yet. Set{" "}
+          <span className="font-mono">DATABASE_URL</span> and{" "}
+          <span className="font-mono">AUTH_JWT_SECRET</span> in{" "}
           <span className="font-mono">.env.local</span> to enable registration.
         </div>
       )}
@@ -179,6 +118,25 @@ function SignUpForm() {
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label
+            htmlFor="signup-name"
+            className="mb-1.5 block font-mono text-[11px] text-ink-muted"
+          >
+            Display name (optional)
+          </label>
+          <input
+            id="signup-name"
+            type="text"
+            maxLength={80}
+            autoComplete="name"
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+            placeholder="Your name"
+            className="h-10 w-full rounded-sm border border-rule-strong bg-paper px-3 text-sm text-ink placeholder:text-ink-subtle"
+          />
+        </div>
+
         <div>
           <label
             htmlFor="signup-email"

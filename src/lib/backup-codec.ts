@@ -8,7 +8,7 @@ import type { GuidedStep, WhiteboardElement } from "@/types/whiteboard";
 export const BACKUP_FORMAT = "system-sketch-backup" as const;
 export const BACKUP_VERSION = 1 as const;
 const MAX_BACKUP_BOARDS = 200;
-const MAX_BACKUP_BYTES = 15 * 1024 * 1024; // 15 MB
+const MAX_BACKUP_BYTES = 15 * 1024 * 1024;
 
 export interface BackupBoardEntry {
   title: string;

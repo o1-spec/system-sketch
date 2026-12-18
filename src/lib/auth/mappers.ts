@@ -11,9 +11,9 @@ export interface BoardDbRow {
   source_local_id: string | null;
   public_slug: string | null;
   published_revision: number | null;
-  published_at: string | null;
-  created_at: string;
-  updated_at: string;
+  published_at: string | Date | null;
+  created_at: string | Date;
+  updated_at: string | Date;
 }
 
 export interface PublishedBoardDbRow {
@@ -22,8 +22,12 @@ export interface PublishedBoardDbRow {
   elements: unknown;
   steps: unknown;
   published_revision: number;
-  published_at: string;
-  updated_at: string;
+  published_at: string | Date;
+  updated_at: string | Date;
+}
+
+function toIso(value: string | Date): string {
+  return value instanceof Date ? value.toISOString() : String(value);
 }
 
 export function mapBoardRow(row: BoardDbRow): CloudBoardRecord {
@@ -42,9 +46,9 @@ export function mapBoardRow(row: BoardDbRow): CloudBoardRecord {
       row.published_revision !== null && row.published_revision !== undefined
         ? Number(row.published_revision)
         : null,
-    publishedAt: row.published_at ?? null,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    publishedAt: row.published_at ? toIso(row.published_at) : null,
+    createdAt: toIso(row.created_at),
+    updatedAt: toIso(row.updated_at),
   };
 }
 
@@ -57,7 +61,7 @@ export function mapPublishedRow(row: PublishedBoardDbRow): PublishedBoardSnapsho
       : [],
     steps: Array.isArray(row.steps) ? (row.steps as GuidedStep[]) : [],
     publishedRevision: Number(row.published_revision) || 1,
-    publishedAt: row.published_at,
-    updatedAt: row.updated_at,
+    publishedAt: toIso(row.published_at),
+    updatedAt: toIso(row.updated_at),
   };
 }

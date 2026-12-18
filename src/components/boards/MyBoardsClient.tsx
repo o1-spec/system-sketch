@@ -26,8 +26,12 @@ import {
   renameBoard,
   type BoardListEntry,
 } from "@/lib/boards-storage";
+import {
+  ACCOUNT_PROFILE_UPDATED_EVENT,
+  cleanupLegacyAuthStorage,
+  type AccountProfile,
+} from "@/lib/auth-user";
 import { parseSnapshotFile } from "@/lib/snapshot-codec";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { CloudAuthUser, CloudBoardRecord } from "@/types/cloud";
 import { BoardThumbnail } from "./BoardThumbnail";
 
@@ -82,50 +86,49 @@ export function MyBoardsClient() {
     }
   }, []);
 
-  // Hydrate local boards + auth session
   useEffect(() => {
+    cleanupLegacyAuthStorage();
     const frame = window.requestAnimationFrame(() => {
       refreshLocalBoards();
       setIsLoaded(true);
     });
 
-    const supabase = createSupabaseBrowserClient();
-    if (!supabase) {
-      return () => window.cancelAnimationFrame(frame);
-    }
-
     let active = true;
-    supabase.auth.getUser().then(({ data }) => {
-      if (!active) return;
-      if (data.user) {
-        setAuthUser({ id: data.user.id, email: data.user.email ?? null });
-        void refreshCloudBoards();
-      } else {
-        setAuthUser(null);
-      }
-    });
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data: { user?: AccountProfile | null }) => {
+        if (!active) return;
+        if (data.user) {
+          setAuthUser({ id: data.user.id, email: data.user.email });
+          void refreshCloudBoards();
+        } else {
+          setAuthUser(null);
+        }
+      })
+      .catch(() => {});
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!active) return;
-      if (session?.user) {
-        setAuthUser({ id: session.user.id, email: session.user.email ?? null });
+    const onProfileUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<AccountProfile | null>).detail;
+      if (detail) {
+        setAuthUser({ id: detail.id, email: detail.email });
         void refreshCloudBoards();
       } else {
         setAuthUser(null);
         setCloudBoards([]);
       }
-    });
+    };
 
+    window.addEventListener(ACCOUNT_PROFILE_UPDATED_EVENT, onProfileUpdated);
     return () => {
       active = false;
       window.cancelAnimationFrame(frame);
-      subscription.unsubscribe();
+      window.removeEventListener(
+        ACCOUNT_PROFILE_UPDATED_EVENT,
+        onProfileUpdated
+      );
     };
   }, [refreshLocalBoards, refreshCloudBoards]);
 
-  // If returning from guest Publish -> Sign up / Sign in, import that board idempotently & resume publishing
   useEffect(() => {
     if (
       !resumePublishLocalId ||
@@ -463,7 +466,6 @@ export function MyBoardsClient() {
         aria-label="Restore a cloud board backup file"
       />
 
-      {/* Top desk header */}
       <header className="border-b border-rule bg-paper/95">
         <div className="mx-auto flex w-full max-w-[1320px] flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-8">
           <div className="flex items-center gap-3">
@@ -528,7 +530,6 @@ export function MyBoardsClient() {
           </div>
         )}
 
-        {/* Starter boards shelf */}
         <section aria-labelledby="starters-heading">
           <div className="mb-4 flex items-baseline justify-between gap-4">
             <h1
@@ -591,7 +592,6 @@ export function MyBoardsClient() {
           </div>
         </section>
 
-        {/* SECTION A: Account (Cloud) Boards when signed in */}
         {authUser && (
           <section
             aria-labelledby="cloud-boards-heading"
@@ -762,7 +762,6 @@ export function MyBoardsClient() {
           </section>
         )}
 
-        {/* SECTION B: Local Boards on this device (guest workspace or import shelf when signed in) */}
         {(!authUser || localBoards.length > 0) && (
           <section
             aria-labelledby="local-boards-heading"
@@ -945,7 +944,6 @@ export function MyBoardsClient() {
         )}
       </main>
 
-      {/* Accessible delete confirmation dialog */}
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         eyebrow="Confirm deletion"

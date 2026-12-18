@@ -1,63 +1,68 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { mapBoardRow, type BoardDbRow } from "@/lib/supabase/mappers";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { isSameOriginRequest } from "@/lib/auth/csrf";
+import { mapBoardRow, type BoardDbRow } from "@/lib/auth/mappers";
+import { getServerAuthSession, isAppAuthConfigured } from "@/lib/auth/session";
+import { getPool } from "@/lib/db";
 
-const NO_STORE_HEADERS = { "Cache-Control": "no-store, max-age=0" };
+const NO_STORE = { "Cache-Control": "no-store, max-age=0" };
 
 export async function GET() {
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) {
+  if (!isAppAuthConfigured()) {
     return NextResponse.json(
-      { error: "Supabase is not configured." },
-      { status: 503, headers: NO_STORE_HEADERS }
+      { error: "Database is not configured." },
+      { status: 503, headers: NO_STORE }
     );
   }
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError || !user) {
+  const session = await getServerAuthSession();
+  if (!session) {
     return NextResponse.json(
       { error: "Unauthorized" },
-      { status: 401, headers: NO_STORE_HEADERS }
+      { status: 401, headers: NO_STORE }
     );
   }
 
-  const { data, error } = await supabase
-    .from("boards")
-    .select("*")
-    .eq("owner_id", user.id)
-    .order("updated_at", { ascending: false });
-
-  if (error) {
+  const pool = getPool();
+  if (!pool) {
     return NextResponse.json(
-      { error: error.message },
-      { status: 500, headers: NO_STORE_HEADERS }
+      { error: "Database is not configured." },
+      { status: 503, headers: NO_STORE }
     );
   }
 
-  const boards = ((data ?? []) as BoardDbRow[]).map(mapBoardRow);
-  return NextResponse.json({ boards }, { headers: NO_STORE_HEADERS });
+  const { rows } = await pool.query<BoardDbRow>(
+    `select * from public.boards
+     where owner_id = $1
+     order by updated_at desc`,
+    [session.user.id]
+  );
+
+  return NextResponse.json(
+    { boards: rows.map(mapBoardRow) },
+    { headers: NO_STORE }
+  );
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) {
+  if (!isSameOriginRequest(request)) {
     return NextResponse.json(
-      { error: "Supabase is not configured." },
-      { status: 503, headers: NO_STORE_HEADERS }
+      { error: "Cross-origin requests are not allowed." },
+      { status: 403, headers: NO_STORE }
     );
   }
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError || !user) {
+  if (!isAppAuthConfigured()) {
+    return NextResponse.json(
+      { error: "Database is not configured." },
+      { status: 503, headers: NO_STORE }
+    );
+  }
+
+  const session = await getServerAuthSession();
+  if (!session) {
     return NextResponse.json(
       { error: "Unauthorized" },
-      { status: 401, headers: NO_STORE_HEADERS }
+      { status: 401, headers: NO_STORE }
     );
   }
 
@@ -72,7 +77,7 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json(
       { error: "Invalid JSON payload." },
-      { status: 400, headers: NO_STORE_HEADERS }
+      { status: 400, headers: NO_STORE }
     );
   }
 
@@ -87,60 +92,65 @@ export async function POST(request: NextRequest) {
       ? body.sourceLocalId.trim()
       : null;
 
-  // Idempotent local-board import: reuse existing cloud board if already imported
-  if (sourceLocalId) {
-    const { data: existing } = await supabase
-      .from("boards")
-      .select("*")
-      .eq("owner_id", user.id)
-      .eq("source_local_id", sourceLocalId)
-      .maybeSingle();
-
-    if (existing) {
-      return NextResponse.json(
-        { board: mapBoardRow(existing as BoardDbRow), reused: true },
-        { status: 200, headers: NO_STORE_HEADERS }
-      );
-    }
-  }
-
-  const { data, error } = await supabase
-    .from("boards")
-    .insert({
-      owner_id: user.id,
-      title,
-      elements,
-      steps,
-      source_local_id: sourceLocalId,
-    })
-    .select("*")
-    .single();
-
-  // Handle race condition on unique (owner_id, source_local_id)
-  if (error && error.code === "23505" && sourceLocalId) {
-    const { data: existing } = await supabase
-      .from("boards")
-      .select("*")
-      .eq("owner_id", user.id)
-      .eq("source_local_id", sourceLocalId)
-      .maybeSingle();
-    if (existing) {
-      return NextResponse.json(
-        { board: mapBoardRow(existing as BoardDbRow), reused: true },
-        { status: 200, headers: NO_STORE_HEADERS }
-      );
-    }
-  }
-
-  if (error || !data) {
+  const pool = getPool();
+  if (!pool) {
     return NextResponse.json(
-      { error: error?.message ?? "Failed to create board." },
-      { status: 500, headers: NO_STORE_HEADERS }
+      { error: "Database is not configured." },
+      { status: 503, headers: NO_STORE }
     );
   }
 
-  return NextResponse.json(
-    { board: mapBoardRow(data as BoardDbRow), reused: false },
-    { status: 201, headers: NO_STORE_HEADERS }
-  );
+  if (sourceLocalId) {
+    const existing = await pool.query<BoardDbRow>(
+      `select * from public.boards
+       where owner_id = $1 and source_local_id = $2
+       limit 1`,
+      [session.user.id, sourceLocalId]
+    );
+    if (existing.rows[0]) {
+      return NextResponse.json(
+        { board: mapBoardRow(existing.rows[0]), reused: true },
+        { status: 200, headers: NO_STORE }
+      );
+    }
+  }
+
+  try {
+    const { rows } = await pool.query<BoardDbRow>(
+      `insert into public.boards (owner_id, title, elements, steps, source_local_id)
+       values ($1, $2, $3::jsonb, $4::jsonb, $5)
+       returning *`,
+      [
+        session.user.id,
+        title,
+        JSON.stringify(elements),
+        JSON.stringify(steps),
+        sourceLocalId,
+      ]
+    );
+    return NextResponse.json(
+      { board: mapBoardRow(rows[0]), reused: false },
+      { status: 201, headers: NO_STORE }
+    );
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if (code === "23505" && sourceLocalId) {
+      const existing = await pool.query<BoardDbRow>(
+        `select * from public.boards
+         where owner_id = $1 and source_local_id = $2
+         limit 1`,
+        [session.user.id, sourceLocalId]
+      );
+      if (existing.rows[0]) {
+        return NextResponse.json(
+          { board: mapBoardRow(existing.rows[0]), reused: true },
+          { status: 200, headers: NO_STORE }
+        );
+      }
+    }
+    return NextResponse.json(
+      { error: "Failed to create board." },
+      { status: 500, headers: NO_STORE }
+    );
+  }
 }

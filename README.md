@@ -1,6 +1,6 @@
 # System Sketch
 
-A general-purpose whiteboard with **Guided View** walkthroughs, built with Next.js App Router, TypeScript, Tailwind CSS, Motion for React, and Supabase (Auth + PostgreSQL).
+A general-purpose whiteboard with **Guided View** walkthroughs, built with Next.js App Router, TypeScript, Tailwind CSS, Motion for React, PostgreSQL (`pg`), and app-owned JWT authentication (`jose` + `bcryptjs`) stored exclusively in HttpOnly cookies.
 
 ## Local Development
 
@@ -11,39 +11,29 @@ npm run dev
 
 Guest boards, Guided View authoring, local autosave, browser snapshot links (`/view`), and `.systemsketch` file import/export work out of the box without any external credentials.
 
-## Cloud Accounts, Sync & Publishing Setup (Supabase)
+## Accounts, Cloud Boards & Publishing Setup
 
 ### 1. Environment Variables
 
 Copy `.env.example` to `.env.local` and set:
 
-- `NEXT_PUBLIC_SUPABASE_URL` — your Supabase project URL
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY` — your Supabase anon/publishable key
-- `NEXT_PUBLIC_SITE_URL` — canonical app origin used in confirmation & password-reset links (e.g. `http://localhost:3005` locally or `https://your-domain.com` in production)
+- `DATABASE_URL` — PostgreSQL connection string (can point to your existing Supabase-hosted PostgreSQL database or any PostgreSQL instance; kept strictly server-side).
+- `AUTH_JWT_SECRET` — server-only signing secret for HS256 session JWTs (minimum 32 random characters, e.g. `openssl rand -base64 32`).
+- `NEXT_PUBLIC_SITE_URL` — optional canonical app origin for same-origin CSRF checks (e.g. `http://localhost:3005` locally or `https://your-domain.com` in production).
 
 ### 2. Database Migration
 
-Apply the migration in `supabase/migrations/20261218000001_init_system_sketch.sql` using either the Supabase CLI (`supabase db push`) or the Supabase SQL Editor.
+Apply `supabase/migrations/20261219000001_app_owned_auth.sql` against your PostgreSQL database (`psql "$DATABASE_URL" -f supabase/migrations/20261219000001_app_owned_auth.sql` or via your SQL editor).
 
 This creates:
-- `public.boards` — owner-only private drafts with optimistic concurrency (`revision`), idempotent local import (`source_local_id`), and publication pointers (`public_slug`, `published_revision`).
-- `public.published_boards` — public read-only snapshots readable by signed-out visitors.
-- Strict Row-Level Security (RLS) policies on both tables.
-- Atomic SQL functions: `save_board_draft`, `publish_board_snapshot`, and `unpublish_board_snapshot`.
+- `public.app_users` — email, bcrypt password hash, and display name.
+- `public.auth_sessions` — server-side session records supporting explicit sign-out revocation and revoking older sessions on password change.
+- `public.boards` — private author drafts with optimistic concurrency (`revision`), idempotent local import (`source_local_id`), and publication pointers (`public_slug`, `published_revision`).
+- `public.published_boards` — read-only public snapshots served at `/p/[slug]` without authentication.
 
-### 3. Supabase Auth Configuration (Local & Production)
+### 3. Migrating Pre-Existing Supabase Auth Accounts (If Any)
 
-In **Supabase Dashboard → Authentication → URL Configuration**:
-- **Site URL**: `http://localhost:3005` (local) or `https://your-domain.com` (production)
-- **Redirect URLs**: add:
-  - `http://localhost:3005/auth/callback`
-  - `http://localhost:3005/auth/reset-password`
-  - `https://your-domain.com/auth/callback`
-  - `https://your-domain.com/auth/reset-password`
-
-In **Authentication → Providers → Email**:
-- Enable **Email** provider.
-- Toggle **Confirm email** on or off as desired (when enabled, Sign Up displays a **Check your email** screen with resend support and resumes any pending guest publish after confirmation).
+If an existing production database already has users in `auth.users` who own rows in `public.boards`, migrate their `id` and `email` into `public.app_users` before re-pointing the foreign key, and have those users set a new password (Supabase Auth password hashes in `auth.users` are managed separately). On a fresh database, the migration runs directly.
 
 ## Scripts
 

@@ -40,7 +40,6 @@ export function ConfirmDialog({
   const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
-  // Manage focus on open/close, Escape dismiss, and Tab focus trapping
   useEffect(() => {
     if (!open) return;
 

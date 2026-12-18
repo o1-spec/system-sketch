@@ -6,13 +6,9 @@ export interface SampleBoardData {
   steps: GuidedStep[];
 }
 
-/**
- * General-purpose Workshop Plan sample board featuring freehand sketches,
- * sticky-note clusters, and a connected workshop timeline with a 3-step Guided View.
- */
 export function createUserJourneySampleBoard(): SampleBoardData {
   const elements: WhiteboardElement[] = [
-    // --- REGION 1: Workshop goal & rough sketch (top-left) ---
+
     {
       id: "ws-sec-1",
       type: "text",
@@ -48,7 +44,7 @@ export function createUserJourneySampleBoard(): SampleBoardData {
       variant: "note",
       stroke: "ink",
     },
-    // Rough freehand storyboard sketch
+
     {
       id: "ws-sketch-frame",
       type: "freehand",
@@ -66,7 +62,7 @@ export function createUserJourneySampleBoard(): SampleBoardData {
         { x: 77, y: 177 },
       ],
     },
-    // Freehand cobalt squiggle inside sketch
+
     {
       id: "ws-sketch-squiggle",
       type: "freehand",
@@ -103,7 +99,6 @@ export function createUserJourneySampleBoard(): SampleBoardData {
       stroke: "cobalt",
     },
 
-    // --- REGION 2: Sticky notes cluster (top-right) ---
     {
       id: "ws-sec-2",
       type: "text",
@@ -183,7 +178,6 @@ export function createUserJourneySampleBoard(): SampleBoardData {
       stroke: "muted",
     },
 
-    // --- REGION 3: Workshop timeline (bottom) ---
     {
       id: "ws-sec-3",
       type: "text",

@@ -1,31 +1,32 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isSameOriginRequest } from "@/lib/auth/csrf";
+import { mapBoardRow, type BoardDbRow } from "@/lib/auth/mappers";
+import { getServerAuthSession, isAppAuthConfigured } from "@/lib/auth/session";
 import { parseBackupBundle } from "@/lib/backup-codec";
-import { mapBoardRow, type BoardDbRow } from "@/lib/supabase/mappers";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { withTransaction } from "@/lib/db";
 
-const NO_STORE_HEADERS = { "Cache-Control": "no-store, max-age=0" };
+const NO_STORE = { "Cache-Control": "no-store, max-age=0" };
 
-/**
- * Safely restores boards from a validated `.systemsketch-backup.json` bundle
- * as new independent cloud boards without overwriting existing boards.
- */
 export async function POST(request: NextRequest) {
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) {
+  if (!isSameOriginRequest(request)) {
     return NextResponse.json(
-      { error: "Supabase is not configured." },
-      { status: 503, headers: NO_STORE_HEADERS }
+      { error: "Cross-origin requests are not allowed." },
+      { status: 403, headers: NO_STORE }
     );
   }
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError || !user) {
+  if (!isAppAuthConfigured()) {
+    return NextResponse.json(
+      { error: "Database is not configured." },
+      { status: 503, headers: NO_STORE }
+    );
+  }
+
+  const session = await getServerAuthSession();
+  if (!session) {
     return NextResponse.json(
       { error: "Unauthorized" },
-      { status: 401, headers: NO_STORE_HEADERS }
+      { status: 401, headers: NO_STORE }
     );
   }
 
@@ -34,33 +35,38 @@ export async function POST(request: NextRequest) {
   if (!parsed.ok) {
     return NextResponse.json(
       { error: parsed.message },
-      { status: 400, headers: NO_STORE_HEADERS }
+      { status: 400, headers: NO_STORE }
     );
   }
 
-  const rowsToInsert = parsed.bundle.boards.map((b) => ({
-    owner_id: user.id,
-    title: `${b.title} (Restored)`.slice(0, 140),
-    elements: b.elements,
-    steps: b.steps,
-    source_local_id: null,
-  }));
+  try {
+    const restored = await withTransaction(async (client) => {
+      const inserted: BoardDbRow[] = [];
+      for (const b of parsed.bundle.boards) {
+        const { rows } = await client.query<BoardDbRow>(
+          `insert into public.boards (owner_id, title, elements, steps, source_local_id)
+           values ($1, $2, $3::jsonb, $4::jsonb, null)
+           returning *`,
+          [
+            session.user.id,
+            `${b.title} (Restored)`.slice(0, 140),
+            JSON.stringify(b.elements),
+            JSON.stringify(b.steps),
+          ]
+        );
+        inserted.push(rows[0]);
+      }
+      return inserted.map(mapBoardRow);
+    });
 
-  const { data, error } = await supabase
-    .from("boards")
-    .insert(rowsToInsert)
-    .select("*");
-
-  if (error) {
     return NextResponse.json(
-      { error: error.message || "Failed to restore backup." },
-      { status: 500, headers: NO_STORE_HEADERS }
+      { restoredCount: restored.length, boards: restored },
+      { status: 201, headers: NO_STORE }
+    );
+  } catch {
+    return NextResponse.json(
+      { error: "Failed to restore backup." },
+      { status: 500, headers: NO_STORE }
     );
   }
-
-  const restored = ((data ?? []) as BoardDbRow[]).map(mapBoardRow);
-  return NextResponse.json(
-    { restoredCount: restored.length, boards: restored },
-    { status: 201, headers: NO_STORE_HEADERS }
-  );
 }
