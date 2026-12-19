@@ -49,6 +49,7 @@ import type {
 import {
   WhiteboardDefs,
   WhiteboardElementsLayer,
+  strokeToken,
   useWhiteboardIdPrefix,
 } from "./WhiteboardElementsLayer";
 import { AccountMenu } from "@/components/auth/AccountMenu";
@@ -245,7 +246,9 @@ export function WhiteboardEditor({
   const [snapTargetId, setSnapTargetId] = useState<string | null>(null);
   const [marqueeRect, setMarqueeRect] = useState<Rect | null>(null);
   const [draftFrameRect, setDraftFrameRect] = useState<Rect | null>(null);
+  const [inlineEditId, setInlineEditId] = useState<string | null>(null);
   const [spacePressed, setSpacePressed] = useState(false);
+  const inlineTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [guidedOpen, setGuidedOpen] = useState(true);
   const [isPreviewing, setIsPreviewing] = useState(false);
@@ -1119,6 +1122,113 @@ export function WhiteboardEditor({
     deleteSelected,
   ]);
 
+  const measureTextBox = useCallback(
+    (text: string, fontSize: number, variant?: "sans" | "mono" | "note") => {
+      const lines = (text || " ").split("\n");
+      const longest = lines.reduce((m, l) => Math.max(m, l.length), 1);
+      const charFactor = variant === "mono" ? 0.64 : 0.56;
+      const width = Math.max(80, Math.round(longest * fontSize * charFactor + 20));
+      const height = Math.max(
+        Math.round(fontSize * 1.5),
+        Math.round(lines.length * fontSize * 1.38 + 8)
+      );
+      return { width, height };
+    },
+    []
+  );
+
+  const finishInlineEdit = useCallback(() => {
+    if (!inlineEditId) return;
+    const targetId = inlineEditId;
+    setInlineEditId(null);
+
+    const current = boardRef.current;
+    const el = current.elements.find((e) => e.id === targetId);
+    const base = editBaseRef.current;
+    editBaseRef.current = null;
+
+    if (el && el.type === "text" && el.text.trim() === "") {
+      if (base && !base.elements.some((b) => b.id === targetId)) {
+        setLive(() => base);
+      } else {
+        commit((prev) => ({
+          ...prev,
+          elements: prev.elements.filter((item) => item.id !== targetId),
+        }));
+      }
+      setSelectedIds(new Set());
+      return;
+    }
+
+    if (base && JSON.stringify(base) !== JSON.stringify(current)) {
+      commitWithBase(base, current);
+    }
+  }, [inlineEditId, setLive, commit, commitWithBase]);
+
+  const startInlineTextAt = useCallback(
+    (world: Point) => {
+      const baseBoard = boardRef.current;
+      const newText: WhiteboardElement = {
+        id: createId("text"),
+        type: "text",
+        x: world.x,
+        y: world.y - 10,
+        width: 120,
+        height: 28,
+        text: "",
+        fontSize: 16,
+        variant: "sans",
+        stroke: activeColor,
+      };
+      editBaseRef.current = baseBoard;
+      setLive((prev) => ({
+        ...prev,
+        elements: [...prev.elements, newText],
+      }));
+      setSelectedIds(new Set([newText.id]));
+      setInlineEditId(newText.id);
+      setTool("select");
+    },
+    [activeColor, setLive]
+  );
+
+  const handleCanvasDoubleClick = useCallback(
+    (event: React.MouseEvent<SVGSVGElement>) => {
+      if (isPreviewing) return;
+      const world = screenToWorld(event.clientX, event.clientY);
+      const hit = hitTestElement(
+        world,
+        boardRef.current.elements,
+        cameraRef.current.zoom
+      );
+
+      if (hit && hit.type !== "freehand") {
+        editBaseRef.current = boardRef.current;
+        setSelectedIds(new Set([hit.id]));
+        setInlineEditId(hit.id);
+        return;
+      }
+
+      if (!hit && tool === "select") {
+        startInlineTextAt(world);
+      }
+    },
+    [isPreviewing, screenToWorld, tool, startInlineTextAt]
+  );
+
+  useEffect(() => {
+    if (!inlineEditId) return;
+    const frame = window.requestAnimationFrame(() => {
+      const ta = inlineTextareaRef.current;
+      if (ta) {
+        ta.focus();
+        const len = ta.value.length;
+        ta.setSelectionRange(len, len);
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [inlineEditId]);
+
   const handlePointerDown = useCallback(
     (event: ReactPointerEvent<SVGSVGElement>) => {
       if (isPreviewing) return;
@@ -1183,24 +1293,7 @@ export function WhiteboardEditor({
       }
 
       if (effectiveTool === "text") {
-        const newText: WhiteboardElement = {
-          id: createId("text"),
-          type: "text",
-          x: world.x,
-          y: world.y,
-          width: 180,
-          height: 36,
-          text: "Note",
-          fontSize: 15,
-          variant: "sans",
-          stroke: activeColor,
-        };
-        commit((prev) => ({
-          ...prev,
-          elements: [...prev.elements, newText],
-        }));
-        setSelectedIds(new Set([newText.id]));
-        setTool("select");
+        startInlineTextAt(world);
         return;
       }
 
@@ -1344,7 +1437,7 @@ export function WhiteboardEditor({
       spacePressed,
       tool,
       activeColor,
-      commit,
+      startInlineTextAt,
       setLive,
       selectedIds,
     ]
@@ -1816,6 +1909,90 @@ export function WhiteboardEditor({
     return resolveArrowEndpoints(singleSelected, board.elements);
   }, [singleSelected, board.elements]);
 
+  const inlineEditingElement = useMemo(() => {
+    if (!inlineEditId) return null;
+    return board.elements.find((e) => e.id === inlineEditId) ?? null;
+  }, [inlineEditId, board.elements]);
+
+  const inlineEditorStyle = useMemo(() => {
+    if (!inlineEditingElement) return null;
+
+    if (inlineEditingElement.type === "text") {
+      const fontSize = (inlineEditingElement.fontSize ?? 16) * camera.zoom;
+      return {
+        left: camera.x + inlineEditingElement.x * camera.zoom,
+        top: camera.y + inlineEditingElement.y * camera.zoom,
+        minWidth: Math.max(120, inlineEditingElement.width * camera.zoom + 24),
+        fontSize,
+        lineHeight: `${fontSize * 1.38}px`,
+        color: strokeToken(inlineEditingElement.stroke),
+        textAlign: "left" as const,
+        fontClass:
+          inlineEditingElement.variant === "mono"
+            ? "font-mono font-medium"
+            : inlineEditingElement.variant === "note"
+              ? "font-sans italic"
+              : "font-sans",
+        value: inlineEditingElement.text,
+      };
+    }
+
+    if (
+      inlineEditingElement.type === "rectangle" ||
+      inlineEditingElement.type === "ellipse"
+    ) {
+      const fontSize = 14 * camera.zoom;
+      const boxW = inlineEditingElement.width * camera.zoom;
+      const boxH = inlineEditingElement.height * camera.zoom;
+      return {
+        left: camera.x + inlineEditingElement.x * camera.zoom + 6,
+        top:
+          camera.y +
+          inlineEditingElement.y * camera.zoom +
+          (inlineEditingElement.type === "rectangle" &&
+          inlineEditingElement.height > 120
+            ? 14 * camera.zoom
+            : Math.max(6, boxH / 2 - fontSize * 0.85)),
+        minWidth: Math.max(60, boxW - 12),
+        width: Math.max(60, boxW - 12),
+        fontSize,
+        lineHeight: `${fontSize * 1.3}px`,
+        color:
+          inlineEditingElement.type === "ellipse" &&
+          inlineEditingElement.stroke === "cobalt"
+            ? "#102882"
+            : "#1B1A17",
+        textAlign: "center" as const,
+        fontClass: "font-sans font-medium",
+        value: inlineEditingElement.label ?? "",
+      };
+    }
+
+    if (inlineEditingElement.type === "arrow") {
+      const { start, end } = resolveArrowEndpoints(
+        inlineEditingElement,
+        board.elements
+      );
+      const midX = (start.x + end.x) / 2;
+      const midY = (start.y + end.y) / 2;
+      const fontSize = Math.max(11, 10.5 * camera.zoom);
+      return {
+        left: camera.x + midX * camera.zoom - 70,
+        top: camera.y + midY * camera.zoom - 13,
+        minWidth: 140,
+        width: 140,
+        fontSize,
+        lineHeight: `${fontSize * 1.3}px`,
+        color: strokeToken(inlineEditingElement.stroke),
+        textAlign: "center" as const,
+        fontClass: "font-mono font-medium",
+        value: inlineEditingElement.label ?? "",
+      };
+    }
+
+    return null;
+  }, [inlineEditingElement, camera, board.elements]);
+
   const multiSelectionBounds = useMemo(() => {
     if (selectedElements.length <= 1) return null;
     return getSelectionBounds(selectedElements, board.elements);
@@ -2053,6 +2230,66 @@ export function WhiteboardEditor({
                   <path d="M4.5 6.5H10.5C12.16 6.5 13.5 7.84 13.5 9.5C13.5 11.16 12.16 12.5 10.5 12.5H7" />
                   <path d="M6.75 4L4.25 6.5L6.75 9" />
                 </svg>
+
+          {inlineEditingElement && inlineEditorStyle && (
+            <textarea
+              ref={inlineTextareaRef}
+              aria-label="Edit text directly on canvas"
+              value={inlineEditorStyle.value}
+              rows={Math.max(1, inlineEditorStyle.value.split("\n").length)}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setLive((prev) => ({
+                  ...prev,
+                  elements: prev.elements.map((el) => {
+                    if (el.id !== inlineEditingElement.id) return el;
+                    if (el.type === "text") {
+                      const dims = measureTextBox(
+                        nextVal,
+                        el.fontSize ?? 16,
+                        el.variant
+                      );
+                      return {
+                        ...el,
+                        text: nextVal,
+                        width: dims.width,
+                        height: dims.height,
+                      };
+                    }
+                    if (isShapeElement(el) || el.type === "arrow") {
+                      return { ...el, label: nextVal };
+                    }
+                    return el;
+                  }),
+                }));
+              }}
+              onBlur={finishInlineEdit}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                } else if (
+                  e.key === "Enter" &&
+                  (e.metaKey || e.ctrlKey || inlineEditingElement.type === "arrow")
+                ) {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              style={{
+                position: "absolute",
+                left: inlineEditorStyle.left,
+                top: inlineEditorStyle.top,
+                minWidth: inlineEditorStyle.minWidth,
+                width: inlineEditorStyle.width,
+                fontSize: inlineEditorStyle.fontSize,
+                lineHeight: inlineEditorStyle.lineHeight,
+                color: inlineEditorStyle.color,
+                textAlign: inlineEditorStyle.textAlign,
+              }}
+              className={`z-30 resize-none overflow-hidden bg-transparent p-0 outline-none caret-cobalt ${inlineEditorStyle.fontClass}`}
+            />
+          )}
               </button>
               <button
                 type="button"
@@ -2066,6 +2303,66 @@ export function WhiteboardEditor({
                   <path d="M11.5 6.5H5.5C3.84 6.5 2.5 7.84 2.5 9.5C2.5 11.16 3.84 12.5 5.5 12.5H9" />
                   <path d="M9.25 4L11.75 6.5L9.25 9" />
                 </svg>
+
+          {inlineEditingElement && inlineEditorStyle && (
+            <textarea
+              ref={inlineTextareaRef}
+              aria-label="Edit text directly on canvas"
+              value={inlineEditorStyle.value}
+              rows={Math.max(1, inlineEditorStyle.value.split("\n").length)}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setLive((prev) => ({
+                  ...prev,
+                  elements: prev.elements.map((el) => {
+                    if (el.id !== inlineEditingElement.id) return el;
+                    if (el.type === "text") {
+                      const dims = measureTextBox(
+                        nextVal,
+                        el.fontSize ?? 16,
+                        el.variant
+                      );
+                      return {
+                        ...el,
+                        text: nextVal,
+                        width: dims.width,
+                        height: dims.height,
+                      };
+                    }
+                    if (isShapeElement(el) || el.type === "arrow") {
+                      return { ...el, label: nextVal };
+                    }
+                    return el;
+                  }),
+                }));
+              }}
+              onBlur={finishInlineEdit}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                } else if (
+                  e.key === "Enter" &&
+                  (e.metaKey || e.ctrlKey || inlineEditingElement.type === "arrow")
+                ) {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              style={{
+                position: "absolute",
+                left: inlineEditorStyle.left,
+                top: inlineEditorStyle.top,
+                minWidth: inlineEditorStyle.minWidth,
+                width: inlineEditorStyle.width,
+                fontSize: inlineEditorStyle.fontSize,
+                lineHeight: inlineEditorStyle.lineHeight,
+                color: inlineEditorStyle.color,
+                textAlign: inlineEditorStyle.textAlign,
+              }}
+              className={`z-30 resize-none overflow-hidden bg-transparent p-0 outline-none caret-cobalt ${inlineEditorStyle.fontClass}`}
+            />
+          )}
               </button>
 
               <button
@@ -2220,6 +2517,7 @@ export function WhiteboardEditor({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
+            onDoubleClick={handleCanvasDoubleClick}
             onWheel={handleWheel}
             className={`block h-full w-full touch-none select-none ${canvasCursorClass}`}
           >
@@ -2249,11 +2547,12 @@ export function WhiteboardEditor({
                 idPrefix={idPrefix}
                 selectedIds={isPreviewing ? undefined : selectedIds}
                 snapTargetId={snapTargetId}
+                editingElementId={inlineEditId}
                 activeFocusRect={displayedFocusRect}
                 activeStepBadge={displayedStepBadge}
               />
 
-              {!isPreviewing && singleSelected && singleBounds && (
+              {!isPreviewing && !inlineEditId && singleSelected && singleBounds && (
                 <g>
                   <rect
                     x={singleBounds.x - 4}
@@ -2368,6 +2667,66 @@ export function WhiteboardEditor({
             </g>
           </svg>
 
+          {inlineEditingElement && inlineEditorStyle && (
+            <textarea
+              ref={inlineTextareaRef}
+              aria-label="Edit text directly on canvas"
+              value={inlineEditorStyle.value}
+              rows={Math.max(1, inlineEditorStyle.value.split("\n").length)}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setLive((prev) => ({
+                  ...prev,
+                  elements: prev.elements.map((el) => {
+                    if (el.id !== inlineEditingElement.id) return el;
+                    if (el.type === "text") {
+                      const dims = measureTextBox(
+                        nextVal,
+                        el.fontSize ?? 16,
+                        el.variant
+                      );
+                      return {
+                        ...el,
+                        text: nextVal,
+                        width: dims.width,
+                        height: dims.height,
+                      };
+                    }
+                    if (isShapeElement(el) || el.type === "arrow") {
+                      return { ...el, label: nextVal };
+                    }
+                    return el;
+                  }),
+                }));
+              }}
+              onBlur={finishInlineEdit}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                } else if (
+                  e.key === "Enter" &&
+                  (e.metaKey || e.ctrlKey || inlineEditingElement.type === "arrow")
+                ) {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              style={{
+                position: "absolute",
+                left: inlineEditorStyle.left,
+                top: inlineEditorStyle.top,
+                minWidth: inlineEditorStyle.minWidth,
+                width: inlineEditorStyle.width,
+                fontSize: inlineEditorStyle.fontSize,
+                lineHeight: inlineEditorStyle.lineHeight,
+                color: inlineEditorStyle.color,
+                textAlign: inlineEditorStyle.textAlign,
+              }}
+              className={`z-30 resize-none overflow-hidden bg-transparent p-0 outline-none caret-cobalt ${inlineEditorStyle.fontClass}`}
+            />
+          )}
+
           {isHydrated && board.elements.length === 0 && (
             <div className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center px-4">
               <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 rounded-sm border border-rule-strong bg-paper/95 px-4 py-2 text-xs text-ink-muted shadow-[0_6px_20px_-12px_rgba(27,26,23,0.18)]">
@@ -2422,7 +2781,7 @@ export function WhiteboardEditor({
           )}
 
           <AnimatePresence>
-            {!isPreviewing && selectedElements.length > 0 && (
+            {!isPreviewing && !inlineEditId && selectedElements.length > 0 && (
               <motion.aside
                 key={singleSelected ? singleSelected.id : "multi"}
                 initial={prefersReducedMotion ? false : { opacity: 0, y: -5 }}
@@ -2486,28 +2845,6 @@ export function WhiteboardEditor({
 
                     {singleSelected.type === "text" && (
                       <div className="space-y-2">
-                        <div>
-                          <label
-                            htmlFor="text-content-input"
-                            className="mb-1 block font-mono text-[10px] text-ink-subtle"
-                          >
-                            Text
-                          </label>
-                          <textarea
-                            id="text-content-input"
-                            rows={2}
-                            value={singleSelected.text}
-                            onChange={(e) =>
-                              updateElementLive(singleSelected.id, (el) =>
-                                el.type === "text"
-                                  ? { ...el, text: e.target.value }
-                                  : el
-                              )
-                            }
-                            onBlur={finishFieldEdit}
-                            className="w-full rounded-sm border border-rule-strong bg-sheet p-2 text-xs text-ink"
-                          />
-                        </div>
                         <div className="flex items-center gap-1">
                           {(["sans", "note", "mono"] as const).map((variant) => (
                             <button
@@ -2528,6 +2865,9 @@ export function WhiteboardEditor({
                             </button>
                           ))}
                         </div>
+                        <p className="font-mono text-[9.5px] text-ink-subtle">
+                          Double-click text on canvas to edit
+                        </p>
                       </div>
                     )}
 

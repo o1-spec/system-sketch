@@ -123,6 +123,7 @@ interface WhiteboardElementsLayerProps {
   idPrefix: string;
   selectedIds?: Set<string>;
   snapTargetId?: string | null;
+  editingElementId?: string | null;
   activeFocusRect?: Rect | null;
   activeStepBadge?: string;
 }
@@ -132,6 +133,7 @@ export function WhiteboardElementsLayer({
   idPrefix,
   selectedIds,
   snapTargetId,
+  editingElementId,
   activeFocusRect,
   activeStepBadge,
 }: WhiteboardElementsLayerProps) {
@@ -172,7 +174,7 @@ export function WhiteboardElementsLayer({
                 strokeWidth={isSelected ? 2 : 1.45}
                 strokeDasharray={el.dashed ? "5 4" : undefined}
               />
-              {lines.length > 0 && (
+              {editingElementId !== el.id && lines.length > 0 && (
                 <text
                   x={el.x + el.width / 2}
                   y={
@@ -228,7 +230,7 @@ export function WhiteboardElementsLayer({
                 stroke={stroke}
                 strokeWidth={isSelected ? 2 : 1.45}
               />
-              {lines.length > 0 && (
+              {editingElementId !== el.id && lines.length > 0 && (
                 <text
                   x={cx}
                   y={cy + 5 - (lines.length - 1) * 9}
@@ -250,7 +252,10 @@ export function WhiteboardElementsLayer({
         }
 
         if (el.type === "text") {
-          const lines = (el.text || "Text").split("\n");
+          if (editingElementId === el.id) {
+            return <g key={el.id} />;
+          }
+          const lines = (el.text || "").split("\n");
           const fontSize = el.fontSize ?? 15;
           const lineHeight = fontSize * 1.38;
           const variantClass =
@@ -314,7 +319,7 @@ export function WhiteboardElementsLayer({
               strokeLinecap="round"
               markerEnd={`url(#${idPrefix}-arrow-${markerColor})`}
             />
-            {label && (
+            {editingElementId !== el.id && label && (
               <g transform={`translate(${midX - labelWidth / 2}, ${midY - 11})`}>
                 <rect
                   width={labelWidth}
