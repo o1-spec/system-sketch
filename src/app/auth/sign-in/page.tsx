@@ -1,7 +1,6 @@
 "use client";
 
 import { Suspense, useEffect, useState, type FormEvent } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AuthShell } from "@/components/auth/AuthShell";
 import {
@@ -20,9 +19,12 @@ function SignInForm() {
   const searchParams = useSearchParams();
   const nextPath = sanitizeNext(searchParams.get("next"));
   const isResumingPublish = nextPath.includes("resumePublish=");
+  const nextQuery =
+    nextPath !== "/boards" ? `?next=${encodeURIComponent(nextPath)}` : "";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [configured, setConfigured] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -78,18 +80,20 @@ function SignInForm() {
 
   return (
     <AuthShell
-      eyebrow="Account access"
-      title="Sign in to System Sketch"
+      mode="sign-in"
+      title="Welcome back"
       subtitle={
         isResumingPublish
-          ? "Your guest board is saved locally. Sign in to save it to your account and publish your walkthrough."
-          : "Access your cloud boards, Guided Views, and published snapshots from any device."
+          ? "Sign in to save your guest board and finish publishing your walkthrough."
+          : "Sign in to open your cloud boards, Guided Views, and published links."
       }
+      nextQuery={nextQuery}
+      isResumingPublish={isResumingPublish}
     >
       {!configured && (
         <div
           role="alert"
-          className="mb-4 rounded-sm border border-cobalt/35 bg-cobalt-tint/60 p-3 text-xs leading-relaxed text-ink"
+          className="mb-4 rounded-md border border-cobalt/35 bg-cobalt-tint/60 px-3.5 py-2.5 text-xs leading-relaxed text-ink"
         >
           Server authentication is not configured yet. Set{" "}
           <span className="font-mono">DATABASE_URL</span> and{" "}
@@ -101,7 +105,7 @@ function SignInForm() {
       {errorMessage && (
         <div
           role="alert"
-          className="mb-4 rounded-sm border border-ink/25 bg-paper p-3 text-xs leading-relaxed text-ink"
+          className="mb-4 rounded-md border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs leading-relaxed text-red-800"
         >
           {errorMessage}
         </div>
@@ -111,9 +115,9 @@ function SignInForm() {
         <div>
           <label
             htmlFor="signin-email"
-            className="mb-1.5 block font-mono text-[11px] text-ink-muted"
+            className="mb-1.5 block text-xs font-medium text-ink"
           >
-            Email
+            Email address
           </label>
           <input
             id="signin-email"
@@ -122,50 +126,53 @@ function SignInForm() {
             autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
-            className="h-11 w-full rounded-sm border border-rule-strong bg-paper px-3 text-base text-ink placeholder:text-ink-subtle sm:h-10 sm:text-sm"
+            placeholder="you@company.com"
+            className="h-11 w-full rounded-md border border-rule-strong bg-paper/70 px-3.5 text-base text-ink placeholder:text-ink-subtle transition-colors focus:border-cobalt focus:bg-sheet focus:outline-none sm:text-sm"
           />
         </div>
 
         <div>
           <label
             htmlFor="signin-password"
-            className="mb-1.5 block font-mono text-[11px] text-ink-muted"
+            className="mb-1.5 block text-xs font-medium text-ink"
           >
             Password
           </label>
-          <input
-            id="signin-password"
-            type="password"
-            required
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Your password"
-            className="h-11 w-full rounded-sm border border-rule-strong bg-paper px-3 text-base text-ink placeholder:text-ink-subtle sm:h-10 sm:text-sm"
-          />
+          <div className="relative">
+            <input
+              id="signin-password"
+              type={showPassword ? "text" : "password"}
+              required
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Enter your password"
+              className="h-11 w-full rounded-md border border-rule-strong bg-paper/70 pr-16 pl-3.5 text-base text-ink placeholder:text-ink-subtle transition-colors focus:border-cobalt focus:bg-sheet focus:outline-none sm:text-sm"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded px-2 py-1 font-mono text-[11px] text-ink-muted transition-colors hover:bg-paper hover:text-ink"
+            >
+              {showPassword ? "Hide" : "Show"}
+            </button>
+          </div>
         </div>
 
         <button
           type="submit"
           disabled={submitting || !configured}
-          className="inline-flex h-10 w-full cursor-pointer items-center justify-center rounded-sm bg-cobalt px-4 text-sm font-medium text-white transition-colors hover:bg-cobalt-deep disabled:cursor-not-allowed disabled:opacity-50"
+          className="mt-2 inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-ink px-4 text-sm font-medium text-sheet transition-colors hover:bg-cobalt disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {submitting ? "Signing in…" : "Sign in"}
+          <span>{submitting ? "Signing in…" : "Sign in"}</span>
+          {!submitting && (
+            <span aria-hidden="true" className="font-mono text-xs">
+              →
+            </span>
+          )}
         </button>
       </form>
-
-      <p className="mt-5 border-t border-rule pt-4 text-center text-xs text-ink-muted">
-        New to System Sketch?{" "}
-        <Link
-          href={`/auth/sign-up${
-            nextPath !== "/boards" ? `?next=${encodeURIComponent(nextPath)}` : ""
-          }`}
-          className="font-medium text-cobalt hover:underline"
-        >
-          Create account
-        </Link>
-      </p>
     </AuthShell>
   );
 }

@@ -1,25 +1,57 @@
 export type PracticeExerciseId =
+  | "payment-checkout"
   | "order-queue"
   | "url-shortener"
-  | "payment-checkout";
+  | "flash-sale"
+  | "chat-reconnect"
+  | "image-pipeline"
+  | "db-failover"
+  | "notification-fanout";
+
+export type PracticeDomainFilter = "traffic" | "data" | "reliability";
+
+export type PracticeDifficulty = "Core" | "Intermediate" | "Advanced";
+
+export type PracticeTrayGroup =
+  | "Traffic"
+  | "Compute"
+  | "Data"
+  | "Messaging"
+  | "Reliability";
 
 export type PracticeNodeKind =
   | "client"
+  | "load-balancer"
+  | "rate-limiter"
   | "api"
-  | "queue"
   | "worker"
+  | "reconciler"
   | "cache"
   | "database"
   | "replica"
-  | "external"
-  | "idempotency";
+  | "storage"
+  | "queue"
+  | "dlq"
+  | "idempotency"
+  | "external";
+
+export type PracticeEdgeKind = "sync" | "async";
+
+export type PracticeFlowGroup = "checkout" | "webhook" | "confirm" | "default";
 
 export interface PracticeNodeConfig {
   workers?: number;
   perWorkerRate?: number;
+  instances?: number;
   capacityRps?: number;
+  rateLimitRps?: number;
+  priorityUrgent?: boolean;
   maxQueueDepth?: number;
   cacheHitPct?: number;
+  replicaLagSec?: number;
+  retryLimit?: number;
+  lockMode?: "none" | "pessimistic" | "optimistic";
+  jitterEnabled?: boolean;
   idempotencyEnabled?: boolean;
   offline?: boolean;
 }
@@ -42,6 +74,8 @@ export interface PracticeEdge {
   from: string;
   to: string;
   label: string;
+  kind?: PracticeEdgeKind;
+  flowGroup?: PracticeFlowGroup;
 }
 
 export interface WorkloadPhase {
@@ -60,8 +94,10 @@ export interface PracticeTargetDef {
 
 export interface PracticeTrayItem {
   kind: PracticeNodeKind;
+  group: PracticeTrayGroup;
   label: string;
   role: string;
+  description: string;
   defaultConfig: PracticeNodeConfig;
 }
 
@@ -69,12 +105,18 @@ export interface PracticeExercise {
   id: PracticeExerciseId;
   title: string;
   shortTitle: string;
+  featured?: boolean;
+  domain: PracticeDomainFilter;
+  difficulty: PracticeDifficulty;
+  skill: string;
   category: string;
   summary: string;
   brief: string;
+  constraints: string[];
   assumptions: string[];
   hints: string[];
   unitLabel: string;
+  secondaryMetricLabel: string;
   durationSec: number;
   phases: WorkloadPhase[];
   targets: PracticeTargetDef[];
@@ -88,6 +130,8 @@ export interface SimNodeSnapshot {
   capacity: number;
   utilizationPct: number;
   queueDepth?: number;
+  staleReadPct?: number;
+  dlqCount?: number;
   status: "healthy" | "warning" | "overloaded" | "offline";
 }
 
@@ -96,12 +140,19 @@ export interface SimFrame {
   incomingRate: number;
   processedRate: number;
   queueDepth: number;
+  secondaryValue: number;
   oldestJobAgeSec: number;
   workerUtilizationPct: number;
   p95LatencyMs: number;
   errorRatePct: number;
   droppedTotal: number;
   duplicatePaidTotal: number;
+  pendingOrders?: number;
+  retriesTotal?: number;
+  paidOrdersTotal?: number;
+  dlqTotal?: number;
+  oversoldTotal?: number;
+  staleReadsTotal?: number;
   nodeSnapshots: Record<string, SimNodeSnapshot>;
 }
 
@@ -117,6 +168,7 @@ export interface SimEvent {
 export interface SampleTraceHop {
   nodeId: string;
   nodeLabel: string;
+  flowGroup?: PracticeFlowGroup;
   action: string;
   timing: string;
   status: "ok" | "slow" | "error";
@@ -138,8 +190,10 @@ export interface TargetEvaluation {
   passed: boolean;
   measured: string;
   expected: string;
+  howMeasured: string;
   explanation: string;
   relevantEventId?: string;
+  relevantTraceId?: string;
 }
 
 export interface PracticeSimulationResult {
@@ -164,9 +218,18 @@ export interface PracticeSimulationResult {
     drainSecondsAfterBurst: number | null;
     burstStartSec?: number;
     burstEndSec?: number;
+    incidentStartSec?: number;
+    incidentEndSec?: number;
     recoveredSec?: number | null;
     spikeP95LatencyMs: number;
     successRatePct: number;
     duplicatePaidTotal: number;
+    pendingOrdersFinal?: number;
+    retriesTotal?: number;
+    paidOrdersTotal?: number;
+    dlqTotal?: number;
+    oversoldTotal?: number;
+    staleReadsTotal?: number;
+    workerBudgetUsed?: number;
   };
 }

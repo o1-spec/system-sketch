@@ -1,45 +1,196 @@
 "use client";
 
 import Link from "next/link";
-import { AccountMenu } from "@/components/auth/AccountMenu";
+import { useEffect, useState } from "react";
 import { PRACTICE_EXERCISES } from "@/data/practice-exercises";
+import type {
+  PracticeDomainFilter,
+  PracticeExercise,
+  PracticeExerciseId,
+} from "@/types/practice";
+import { AccountMenu } from "@/components/auth/AccountMenu";
+
+type FilterValue = "all" | PracticeDomainFilter;
+
+interface PracticeProgressEntry {
+  started?: boolean;
+  passed?: boolean;
+}
+
+const PROGRESS_KEY = "ss_practice_progress_v1";
+
+function readPracticeProgress(): Record<string, PracticeProgressEntry> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(PROGRESS_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Record<string, PracticeProgressEntry>;
+  } catch {
+    return {};
+  }
+}
+
+function TopologyMiniPreview({ exercise }: { exercise: PracticeExercise }) {
+  return (
+    <div className="overflow-hidden rounded-md border border-rule bg-paper/80">
+      <svg
+        viewBox="0 0 800 370"
+        className="h-auto w-full"
+        role="img"
+        aria-label={`${exercise.title} starter topology preview`}
+      >
+        <defs>
+          <pattern
+            id="lib-preview-grid"
+            width="28"
+            height="28"
+            patternUnits="userSpaceOnUse"
+          >
+            <path
+              d="M 28 0 L 0 0 0 28"
+              fill="none"
+              stroke="#E5DFD5"
+              strokeWidth="0.9"
+            />
+          </pattern>
+        </defs>
+        <rect width="800" height="370" fill="url(#lib-preview-grid)" />
+
+        {exercise.starterEdges.map((edge) => {
+          const from = exercise.starterNodes.find((n) => n.id === edge.from);
+          const to = exercise.starterNodes.find((n) => n.id === edge.to);
+          if (!from || !to) return null;
+          const x1 = from.x + from.width / 2;
+          const y1 = from.y + from.height / 2;
+          const x2 = to.x + to.width / 2;
+          const y2 = to.y + to.height / 2;
+          const stroke =
+            edge.flowGroup === "webhook"
+              ? "#D97706"
+              : edge.flowGroup === "confirm"
+                ? "#0F766E"
+                : "#1B4DFF";
+          return (
+            <line
+              key={edge.id}
+              x1={x1}
+              y1={y1}
+              x2={x2}
+              y2={y2}
+              stroke={stroke}
+              strokeWidth={2}
+              strokeDasharray={edge.kind === "async" ? "6 4" : undefined}
+              opacity={0.78}
+            />
+          );
+        })}
+
+        {exercise.starterNodes.map((node) => (
+          <g key={node.id} transform={`translate(${node.x}, ${node.y})`}>
+            <rect
+              width={node.width}
+              height={node.height}
+              rx={9}
+              fill={node.config.offline ? "#EFECE6" : "#FCFBF8"}
+              stroke={node.config.offline ? "#BDB6AA" : "#CFC8BC"}
+              strokeWidth={1.6}
+            />
+            <text
+              x={12}
+              y={22}
+              fontSize="10"
+              fontFamily="var(--font-mono), monospace"
+              fill="#787168"
+            >
+              {node.role}
+            </text>
+            <text
+              x={12}
+              y={46}
+              fontSize="14.5"
+              fontWeight="600"
+              fill="#1B1A17"
+            >
+              {node.label}
+            </text>
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+function difficultyBadgeClass(difficulty: PracticeExercise["difficulty"]) {
+  if (difficulty === "Advanced") {
+    return "border-amber-200 bg-amber-50 text-amber-800";
+  }
+  if (difficulty === "Intermediate") {
+    return "border-cobalt/25 bg-cobalt-tint text-cobalt";
+  }
+  return "border-emerald-200 bg-emerald-50 text-emerald-800";
+}
 
 export function PracticeHomeClient() {
+  const [filter, setFilter] = useState<FilterValue>("all");
+  const [progress, setProgress] = useState<Record<string, PracticeProgressEntry>>({});
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => {
+      setProgress(readPracticeProgress());
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, []);
+
+  const featured =
+    PRACTICE_EXERCISES.find((e) => e.featured) ?? PRACTICE_EXERCISES[0];
+
+  const remaining = PRACTICE_EXERCISES.filter((e) => {
+    if (filter === "all") return e.id !== featured.id;
+    return e.domain === filter;
+  });
+
+  const showFeatured = filter === "all";
+
+  function actionLabel(id: PracticeExerciseId) {
+    const p = progress[id];
+    if (p?.passed) return "Review";
+    if (p?.started) return "Resume";
+    return "Start";
+  }
+
   return (
     <div className="min-h-dvh bg-paper text-ink">
-      <header className="border-b border-rule bg-paper/95">
-        <div className="mx-auto flex w-full max-w-[1320px] flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-8">
+      <header className="sticky top-0 z-20 border-b border-rule bg-sheet/95 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <Link
               href="/"
-              className="inline-flex items-center gap-2.5 rounded-xs text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt"
+              className="flex items-center gap-2 font-display text-base font-semibold tracking-tight text-ink"
             >
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <rect x="2.25" y="2.25" width="7.5" height="7.5" rx="1.25" stroke="currentColor" strokeWidth="1.5" />
                 <rect x="14.25" y="14.25" width="7.5" height="7.5" rx="1.25" stroke="#1B4DFF" strokeWidth="1.5" fill="#EEF3FF" />
                 <path d="M9.75 6H15.5C16.88 6 18 7.12 18 8.5V14.25" stroke="#1B4DFF" strokeWidth="1.5" strokeLinecap="round" />
                 <circle cx="18" cy="14.25" r="1.75" fill="#1B4DFF" />
               </svg>
-              <span className="font-display text-[17px] font-semibold tracking-[-0.02em]">
-                System Sketch
-              </span>
+              <span>System Sketch</span>
             </Link>
-            <span aria-hidden="true" className="hidden h-4 w-px bg-rule-strong sm:inline-block" />
-            <span className="hidden font-mono text-[11px] tracking-[0.08em] text-cobalt uppercase sm:inline">
-              System Design Practice
+            <span className="hidden h-4 w-px bg-rule sm:inline-block" />
+            <span className="hidden font-mono text-[11px] uppercase tracking-[0.1em] text-cobalt sm:inline">
+              Practice Library
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             <Link
               href="/systems"
-              className="inline-flex h-9 items-center rounded-sm border border-rule-strong bg-sheet px-3 text-xs font-medium text-ink-muted hover:border-cobalt hover:text-cobalt"
+              className="rounded-sm border border-rule bg-paper px-2.5 py-1.5 text-xs font-medium text-ink-muted transition hover:border-rule-strong hover:text-ink"
             >
               System Lab
             </Link>
             <Link
               href="/boards"
-              className="inline-flex h-9 items-center rounded-sm border border-rule-strong bg-sheet px-3 text-xs font-medium text-ink hover:border-cobalt hover:text-cobalt"
+              className="rounded-sm border border-rule bg-paper px-2.5 py-1.5 text-xs font-medium text-ink-muted transition hover:border-rule-strong hover:text-ink"
             >
               My Boards
             </Link>
@@ -48,76 +199,178 @@ export function PracticeHomeClient() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1320px] px-4 pt-8 pb-[max(4rem,env(safe-area-inset-bottom))] sm:px-8 sm:pt-10">
-        <div className="max-w-2xl">
-          <p className="font-mono text-[11px] font-medium tracking-[0.12em] text-cobalt uppercase">
-            Hands-on architecture exercises
-          </p>
-          <h1 className="mt-2 font-display text-[2.05rem] leading-[1.06] font-semibold tracking-[-0.03em] text-ink sm:text-[2.75rem]">
-            System Design Practice
-          </h1>
-          <p className="mt-3 text-sm leading-relaxed text-ink-muted sm:text-base">
-            Read a brief, modify the starter architecture, run a reproducible
-            simulated workload, inspect what happened on the timeline, and
-            iterate until your design meets every target.
-          </p>
+      <main className="mx-auto max-w-6xl px-4 py-7 sm:px-6 sm:py-9">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
+              System Design Practice
+            </h1>
+            <p className="mt-1.5 max-w-2xl text-sm text-ink-muted">
+              Modify starter topologies, run reproducible burst and outage workloads, and verify measurable targets.
+            </p>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Filter challenges by domain"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {(
+              [
+                ["all", `All (${PRACTICE_EXERCISES.length})`],
+                ["traffic", "Traffic"],
+                ["data", "Data"],
+                ["reliability", "Reliability"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={filter === key}
+                onClick={() => setFilter(key)}
+                className={`rounded-md border px-3 py-1.5 text-xs font-medium transition ${
+                  filter === key
+                    ? "border-cobalt bg-cobalt text-white"
+                    : "border-rule bg-sheet text-ink-muted hover:border-rule-strong hover:text-ink"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-3">
-          {PRACTICE_EXERCISES.map((ex, idx) => (
-            <article
-              key={ex.id}
-              className="flex flex-col justify-between rounded-md border border-rule-strong bg-sheet p-5 shadow-[0_1px_2px_rgba(27,26,23,0.04),0_12px_26px_-22px_rgba(27,26,23,0.16)] sm:p-6"
-            >
+        {showFeatured && (
+          <section
+            aria-label="Featured challenge"
+            className="mt-6 grid gap-5 rounded-xl border border-rule-strong bg-sheet p-5 shadow-[0_1px_2px_rgba(27,26,23,0.04),0_14px_30px_-24px_rgba(27,26,23,0.18)] lg:grid-cols-[1.05fr_1fr] lg:items-center"
+          >
+            <div className="flex flex-col justify-between">
               <div>
-                <div className="flex items-center justify-between gap-2 font-mono text-[10.5px]">
-                  <span className="font-medium text-cobalt uppercase">
-                    0{idx + 1} · {ex.category}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded border border-cobalt/30 bg-cobalt-tint px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-cobalt">
+                    Flagship Challenge
                   </span>
-                  <span className="text-ink-subtle">{ex.durationSec}s run</span>
+                  <span
+                    className={`rounded border px-2 py-0.5 font-mono text-[10px] font-medium ${difficultyBadgeClass(
+                      featured.difficulty
+                    )}`}
+                  >
+                    {featured.difficulty}
+                  </span>
+                  <span className="font-mono text-[11px] text-ink-subtle">
+                    {featured.skill} · {featured.durationSec}s run
+                  </span>
                 </div>
 
-                <h2 className="mt-2.5 font-display text-xl font-semibold leading-snug tracking-[-0.02em] text-ink">
-                  {ex.title}
+                <h2 className="mt-2.5 font-display text-xl font-semibold tracking-tight text-ink sm:text-2xl">
+                  {featured.title}
                 </h2>
-
-                <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-                  {ex.summary}
+                <p className="mt-1.5 text-sm leading-relaxed text-ink-muted">
+                  {featured.summary}
                 </p>
 
-                <div className="mt-4 space-y-1.5 border-t border-rule pt-3.5">
-                  <p className="font-mono text-[10px] tracking-[0.08em] text-ink-subtle uppercase">
-                    Targets
-                  </p>
-                  {ex.targets.map((t) => (
-                    <div
-                      key={t.id}
-                      className="flex items-start gap-2 text-xs text-ink"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cobalt"
-                      />
+                <ul className="mt-3.5 space-y-1 text-xs text-ink">
+                  {featured.targets.map((t) => (
+                    <li key={t.id} className="flex items-center gap-2">
+                      <span className="h-1.5 w-1.5 rounded-full bg-cobalt" />
                       <span>{t.label}</span>
-                    </div>
+                    </li>
                   ))}
-                </div>
+                </ul>
               </div>
 
-              <div className="mt-6 pt-2">
+              <div className="mt-5 flex flex-wrap items-center gap-3">
                 <Link
-                  href={`/practice/${ex.id}`}
-                  className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-sm bg-ink px-4 text-xs font-medium text-sheet transition-colors hover:bg-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+                  href={`/practice/${featured.id}`}
+                  className="inline-flex items-center gap-2 rounded-md bg-ink px-4 py-2 text-xs font-medium text-sheet transition hover:bg-cobalt"
                 >
-                  <span>Start exercise</span>
+                  <span>{actionLabel(featured.id)} flagship challenge</span>
                   <span aria-hidden="true" className="font-mono">
                     →
                   </span>
                 </Link>
+                {progress[featured.id]?.passed && (
+                  <span className="font-mono text-[11px] font-medium text-emerald-700">
+                    Passed ✓
+                  </span>
+                )}
               </div>
-            </article>
-          ))}
-        </div>
+            </div>
+
+            <div>
+              <TopologyMiniPreview exercise={featured} />
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-ink-subtle">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-0.5 w-3 bg-cobalt" />
+                  Checkout
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-0.5 w-3 border-t border-dashed border-amber-600" />
+                  Webhook
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-0.5 w-3 bg-emerald-700" />
+                  Order Confirm
+                </span>
+              </div>
+            </div>
+          </section>
+        )}
+
+        <section
+          aria-label="Challenge library"
+          className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+        >
+          {remaining.map((ex) => {
+            const p = progress[ex.id];
+            return (
+              <Link
+                key={ex.id}
+                href={`/practice/${ex.id}`}
+                className="group flex flex-col justify-between rounded-lg border border-rule bg-sheet p-4 transition hover:border-cobalt hover:shadow-xs"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`rounded border px-1.5 py-0.5 font-mono text-[9.5px] font-medium ${difficultyBadgeClass(
+                        ex.difficulty
+                      )}`}
+                    >
+                      {ex.difficulty}
+                    </span>
+                    <span className="font-mono text-[10px] text-ink-subtle">
+                      {ex.skill}
+                    </span>
+                  </div>
+
+                  <h3 className="mt-2 font-display text-[15px] font-semibold leading-snug text-ink transition-colors group-hover:text-cobalt">
+                    {ex.title}
+                  </h3>
+                  <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-muted">
+                    {ex.summary}
+                  </p>
+                </div>
+
+                <div className="mt-3.5 flex items-center justify-between border-t border-rule/70 pt-2.5">
+                  <span className="font-mono text-[10.5px] text-ink-subtle">
+                    {ex.durationSec}s · {ex.targets.length} targets
+                  </span>
+                  <span
+                    className={`font-mono text-[11px] font-medium ${
+                      p?.passed
+                        ? "text-emerald-700"
+                        : "text-cobalt group-hover:underline"
+                    }`}
+                  >
+                    {p?.passed ? "Passed ✓" : `${actionLabel(ex.id)} →`}
+                  </span>
+                </div>
+              </Link>
+            );
+          })}
+        </section>
       </main>
     </div>
   );

@@ -47,20 +47,14 @@ export function PracticeTimelineChart({
     frames[sec] ? frames[sec].incomingRate : getPhaseRate(exercise, sec)
   );
   const processedSeries = frames.map((f) => f.processedRate);
+  const secondarySeries = frames.map((f) => f.secondaryValue);
+  const secondaryLabel = exercise.secondaryMetricLabel;
 
-  const secondarySeries =
-    exercise.id === "order-queue"
-      ? frames.map((f) => f.queueDepth)
-      : exercise.id === "url-shortener"
-        ? frames.map((f) => f.p95LatencyMs)
-        : frames.map((f) => f.duplicatePaidTotal);
-
-  const secondaryLabel =
-    exercise.id === "order-queue"
-      ? "Queue depth"
-      : exercise.id === "url-shortener"
-        ? "p95 ms"
-        : "Duplicates";
+  const isErrorMetric =
+    exercise.id === "flash-sale" ||
+    exercise.id === "notification-fanout" ||
+    exercise.id === "db-failover";
+  const secondaryColor = isErrorMetric ? "#DC2626" : "#D97706";
 
   const maxRate = Math.max(
     100,
@@ -70,12 +64,12 @@ export function PracticeTimelineChart({
   const rateTop = Math.ceil(maxRate / 50) * 50;
 
   const maxSecondary = Math.max(
-    exercise.id === "order-queue" ? 100 : exercise.id === "url-shortener" ? 100 : 10,
+    20,
     ...(secondarySeries.length ? secondarySeries : [0])
   );
   const secTop =
-    exercise.id === "payment-checkout"
-      ? Math.ceil(maxSecondary / 20) * 20
+    maxSecondary <= 50
+      ? Math.ceil(maxSecondary / 10) * 10
       : Math.ceil(maxSecondary / 100) * 100;
 
   const yForRate = (val: number) =>
@@ -97,8 +91,10 @@ export function PracticeTimelineChart({
       : "";
 
   const burstPhase = exercise.phases[1];
-  const burstStart = simResult?.summaryMetrics.burstStartSec ?? burstPhase?.startSec ?? 10;
-  const burstEnd = simResult?.summaryMetrics.burstEndSec ?? burstPhase?.endSec ?? 29;
+  const burstStart = simResult?.summaryMetrics.burstStartSec ?? burstPhase?.startSec;
+  const burstEnd = simResult?.summaryMetrics.burstEndSec ?? burstPhase?.endSec;
+  const incidentStart = simResult?.summaryMetrics.incidentStartSec;
+  const incidentEnd = simResult?.summaryMetrics.incidentEndSec;
   const recoveredSec = simResult?.summaryMetrics.recoveredSec ?? null;
 
   function seekFromPointer(clientX: number) {
@@ -106,8 +102,7 @@ export function PracticeTimelineChart({
     const rect = svgRef.current.getBoundingClientRect();
     const svgX = ((clientX - rect.left) / rect.width) * CHART_W;
     const ratio = Math.max(0, Math.min(1, (svgX - PAD_L) / PLOT_W));
-    const targetSec = Math.round(ratio * maxIndex);
-    onSeek(targetSec);
+    onSeek(Math.round(ratio * maxIndex));
   }
 
   const playheadX = xForSec(Math.min(currentSecond, maxIndex));
@@ -122,21 +117,18 @@ export function PracticeTimelineChart({
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block h-0.5 w-3 bg-cobalt" />
-            Completion
+            Processed
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span
               className="inline-block h-2 w-2 rounded-xs"
-              style={{
-                backgroundColor:
-                  exercise.id === "payment-checkout" ? "#DC2626" : "#D97706",
-              }}
+              style={{ backgroundColor: secondaryColor }}
             />
             {secondaryLabel}
           </span>
         </div>
         <span className="font-mono text-[10px] text-ink-subtle">
-          Click or drag chart to seek
+          Click or drag to seek
         </span>
       </div>
 
@@ -158,14 +150,27 @@ export function PracticeTimelineChart({
             draggingRef.current = false;
           }}
         >
-          <rect
-            x={xForSec(burstStart)}
-            y={PAD_T}
-            width={Math.max(4, xForSec(burstEnd) - xForSec(burstStart))}
-            height={PLOT_H}
-            fill="#D97706"
-            opacity={0.07}
-          />
+          {burstStart !== undefined && burstEnd !== undefined && (
+            <rect
+              x={xForSec(burstStart)}
+              y={PAD_T}
+              width={Math.max(4, xForSec(burstEnd) - xForSec(burstStart))}
+              height={PLOT_H}
+              fill="#D97706"
+              opacity={0.07}
+            />
+          )}
+
+          {incidentStart !== undefined && incidentEnd !== undefined && (
+            <rect
+              x={xForSec(incidentStart)}
+              y={PAD_T}
+              width={Math.max(4, xForSec(incidentEnd) - xForSec(incidentStart))}
+              height={PLOT_H}
+              fill="#DC2626"
+              opacity={0.11}
+            />
+          )}
 
           {[0, 0.5, 1].map((frac) => {
             const y = PAD_T + PLOT_H * (1 - frac);
@@ -197,7 +202,7 @@ export function PracticeTimelineChart({
                   textAnchor="start"
                   fontSize="8.5"
                   fontFamily="var(--font-mono), monospace"
-                  fill={exercise.id === "payment-checkout" ? "#B91C1C" : "#B45309"}
+                  fill={secondaryColor}
                 >
                   {rightVal}
                 </text>
@@ -205,86 +210,83 @@ export function PracticeTimelineChart({
             );
           })}
 
-          <line
-            x1={xForSec(burstStart)}
-            y1={PAD_T}
-            x2={xForSec(burstStart)}
-            y2={PAD_T + PLOT_H}
-            stroke="#D97706"
-            strokeWidth={1}
-            strokeDasharray="3 3"
-          />
-          <text
-            x={xForSec(burstStart) + 3}
-            y={PAD_T - 6}
-            fontSize="8.5"
-            fontFamily="var(--font-mono), monospace"
-            fill="#B45309"
-          >
-            {exercise.id === "order-queue"
-              ? "Burst start"
-              : exercise.id === "url-shortener"
-                ? "Spike"
-                : "Retries"}
-          </text>
+          {burstStart !== undefined && (
+            <g>
+              <line
+                x1={xForSec(burstStart)}
+                y1={PAD_T}
+                x2={xForSec(burstStart)}
+                y2={PAD_T + PLOT_H}
+                stroke="#D97706"
+                strokeWidth={1}
+                strokeDasharray="3 3"
+              />
+              <text
+                x={xForSec(burstStart) + 3}
+                y={PAD_T - 6}
+                fontSize="8.5"
+                fontFamily="var(--font-mono), monospace"
+                fill="#B45309"
+              >
+                Burst
+              </text>
+            </g>
+          )}
 
-          <line
-            x1={xForSec(burstEnd)}
-            y1={PAD_T}
-            x2={xForSec(burstEnd)}
-            y2={PAD_T + PLOT_H}
-            stroke="#8C857B"
-            strokeWidth={1}
-            strokeDasharray="3 3"
-          />
-          <text
-            x={xForSec(burstEnd) + 3}
-            y={PAD_T - 6}
-            fontSize="8.5"
-            fontFamily="var(--font-mono), monospace"
-            fill="#5C574F"
-          >
-            {exercise.id === "order-queue" ? "Burst end" : "End"}
-          </text>
+          {incidentStart !== undefined && (
+            <g>
+              <line
+                x1={xForSec(incidentStart)}
+                y1={PAD_T}
+                x2={xForSec(incidentStart)}
+                y2={PAD_T + PLOT_H}
+                stroke="#DC2626"
+                strokeWidth={1}
+                strokeDasharray="3 2"
+              />
+              <text
+                x={xForSec(incidentStart) + 3}
+                y={PAD_T - 6}
+                fontSize="8.5"
+                fontFamily="var(--font-mono), monospace"
+                fill="#B91C1C"
+              >
+                Outage
+              </text>
+            </g>
+          )}
 
-          {exercise.id === "order-queue" &&
-            recoveredSec !== null &&
-            recoveredSec > burstEnd &&
-            recoveredSec <= maxIndex && (
-              <g>
-                <line
-                  x1={xForSec(recoveredSec)}
-                  y1={PAD_T}
-                  x2={xForSec(recoveredSec)}
-                  y2={PAD_T + PLOT_H}
-                  stroke="#0F766E"
-                  strokeWidth={1.1}
-                  strokeDasharray="3 2"
-                />
-                <text
-                  x={Math.min(xForSec(recoveredSec) + 3, CHART_W - 72)}
-                  y={PAD_T + 10}
-                  fontSize="8.5"
-                  fontFamily="var(--font-mono), monospace"
-                  fill="#0F766E"
-                >
-                  Cleared
-                </text>
-              </g>
-            )}
+          {recoveredSec !== null && recoveredSec <= maxIndex && (
+            <g>
+              <line
+                x1={xForSec(recoveredSec)}
+                y1={PAD_T}
+                x2={xForSec(recoveredSec)}
+                y2={PAD_T + PLOT_H}
+                stroke="#0F766E"
+                strokeWidth={1.1}
+                strokeDasharray="3 2"
+              />
+              <text
+                x={Math.min(xForSec(recoveredSec) + 3, CHART_W - 76)}
+                y={PAD_T + 10}
+                fontSize="8.5"
+                fontFamily="var(--font-mono), monospace"
+                fill="#0F766E"
+              >
+                Recovered
+              </text>
+            </g>
+          )}
 
           {secondaryAreaPath && (
-            <path
-              d={secondaryAreaPath}
-              fill={exercise.id === "payment-checkout" ? "#DC2626" : "#D97706"}
-              opacity={0.14}
-            />
+            <path d={secondaryAreaPath} fill={secondaryColor} opacity={0.14} />
           )}
 
           {secondarySeries.length > 1 && (
             <polyline
               fill="none"
-              stroke={exercise.id === "payment-checkout" ? "#DC2626" : "#D97706"}
+              stroke={secondaryColor}
               strokeWidth={1.8}
               points={toPolyline(secondarySeries, yForSec)}
             />
@@ -315,28 +317,27 @@ export function PracticeTimelineChart({
             stroke="#1B4DFF"
             strokeWidth={1.6}
           />
-          <circle
-            cx={playheadX}
-            cy={PAD_T - 2}
-            r={3.5}
-            fill="#1B4DFF"
-          />
+          <circle cx={playheadX} cy={PAD_T - 2} r={3.5} fill="#1B4DFF" />
 
-          {[0, Math.round(maxIndex * 0.25), Math.round(maxIndex * 0.5), Math.round(maxIndex * 0.75), maxIndex].map(
-            (tick) => (
-              <text
-                key={tick}
-                x={xForSec(tick)}
-                y={CHART_H - 6}
-                textAnchor="middle"
-                fontSize="8.5"
-                fontFamily="var(--font-mono), monospace"
-                fill="#787168"
-              >
-                {tick}s
-              </text>
-            )
-          )}
+          {[
+            0,
+            Math.round(maxIndex * 0.25),
+            Math.round(maxIndex * 0.5),
+            Math.round(maxIndex * 0.75),
+            maxIndex,
+          ].map((tick) => (
+            <text
+              key={tick}
+              x={xForSec(tick)}
+              y={CHART_H - 6}
+              textAnchor="middle"
+              fontSize="8.5"
+              fontFamily="var(--font-mono), monospace"
+              fill="#787168"
+            >
+              {tick}s
+            </text>
+          ))}
         </svg>
       </div>
     </div>
