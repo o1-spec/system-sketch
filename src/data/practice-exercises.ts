@@ -1,19 +1,27 @@
 import type { PracticeExercise, PracticeExerciseId } from "@/types/practice";
+import { EXTENDED_PRACTICE_EXERCISES } from "./practice-exercises-extended";
 
-export const PRACTICE_EXERCISES: PracticeExercise[] = [
+const CORE_PRACTICE_EXERCISES: PracticeExercise[] = [
   {
     id: "payment-checkout",
-    title: "Checkout With Delayed Webhooks",
+    title: "Checkout Stuck on Pending",
     shortTitle: "Checkout Webhooks",
     featured: true,
+    hasDeploymentView: true,
     domain: "reliability",
     difficulty: "Advanced",
     skill: "Idempotency & Recovery",
     category: "Reliability",
     summary:
-      "Recover pending payments and handle duplicate events without applying the paid transition twice.",
+      "Handle delayed and repeated events while applying one paid transition per order.",
     brief:
       "Your checkout flow handles 40 orders/sec across three distinct flows: Checkout Initiation, Webhook Arrival, and Order Confirmation. During the run, the Payment Provider delivers delayed webhooks (4s late), sends 20% duplicate webhooks, and Order Service suffers a 5-second outage (t=16–20s). Enable idempotency, keep the webhook queue/worker retrying, and enable the Reconciliation Job so every eligible order transitions to paid once by the deadline.",
+    sourceLabel: "Stripe Docs · Webhooks & Idempotent Event Handling",
+    sourceUrl: "https://docs.stripe.com/webhooks",
+    boundaries: [
+      { id: "b-pc-checkout", label: "Checkout API Boundary", x: 10, y: 16, width: 344, height: 224, tone: "cobalt" },
+      { id: "b-pc-webhook", label: "Async Webhook Pipeline", x: 392, y: 16, width: 382, height: 342, tone: "amber" },
+    ],
     constraints: [
       "Recovery deadline: all eligible orders must reach paid by t=35s",
       "Idempotency guarantee: 0 duplicate paid transitions on Order Service",
@@ -215,6 +223,11 @@ export const PRACTICE_EXERCISES: PracticeExercise[] = [
     summary: "Drain a growing backlog within a worker budget.",
     brief:
       "Your checkout API receives 80 jobs/s normally, then surges to 150 jobs/s for 20 seconds before returning to 80 jobs/s. With the starter pool of 2 workers (60 jobs/s each), the queue backs up to 600 jobs and takes 15 seconds to drain. Tune worker capacity within the 4-worker budget so every job completes and the backlog drains within 10 seconds after the burst.",
+    sourceLabel: "AWS Builders' Library · Avoiding Insurmountable Queue Backlogs",
+    sourceUrl: "https://d1.awsstatic.com/builderslibrary/pdfs/avoiding-insurmountable-queue-backlogs.pdf",
+    boundaries: [
+      { id: "b-oq-pipe", label: "Async Order Processing Boundary", x: 18, y: 112, width: 822, height: 146, tone: "cobalt" },
+    ],
     constraints: [
       "Worker budget: <= 4 total workers across all worker pools",
       "Recovery deadline: drain backlog within 10 seconds after burst ends",
@@ -291,6 +304,12 @@ export const PRACTICE_EXERCISES: PracticeExercise[] = [
     summary: "Handle a traffic spike and a cache outage without overwhelming the database.",
     brief:
       "Your URL shortener handles 160 req/s normally, spikes to 520 req/s for 15 seconds when a link goes viral, then hits a 6-second cache outage at 220 req/s. Without a cache, Primary DB (240 req/s cap) saturates and drops requests. Add a Redis Cache (and optionally a Read Replica or Load Balancer), wire it to Link Service, and verify both the spike and outage phases.",
+    sourceLabel: "System Design Interview · URL Shortener & Cache Stampede",
+    sourceUrl: "https://blog.bytebytego.com/p/system-design-interview-books-volume",
+    boundaries: [
+      { id: "b-us-edge", label: "Redirect Service Tier", x: 18, y: 108, width: 394, height: 152, tone: "cobalt" },
+      { id: "b-us-data", label: "Caching & Data Tier", x: 452, y: 24, width: 256, height: 298, tone: "teal" },
+    ],
     constraints: [
       "Primary DB throughput cap is 240 req/s",
       "Scripted cache outage occurs during t=25–30s at 220 req/s",
@@ -363,6 +382,11 @@ export const PRACTICE_EXERCISES: PracticeExercise[] = [
     summary: "Handle many buyers competing for the last few items without overselling.",
     brief:
       "200 limited-edition items drop at t=6s. Buyer traffic surges from 30 req/s to 420 req/s for 14 seconds. In the starter design, Inventory DB has no concurrency lock (lockMode: none) and no Rate Limiter, causing race conditions that oversell stock and spike errors. Enable atomic locking on Inventory DB and add a Rate Limiter to shed excess contention cleanly.",
+    sourceLabel: "System Design Interview · Flash Sale & Inventory Contention",
+    sourceUrl: "https://blog.bytebytego.com/p/system-design-interview-books-volume",
+    boundaries: [
+      { id: "b-fs-core", label: "Transactional Checkout Boundary", x: 234, y: 112, width: 478, height: 148, tone: "cobalt" },
+    ],
     constraints: [
       "Available stock: exactly 200 units",
       "Oversell tolerance: 0 oversold units",
@@ -421,6 +445,7 @@ export const PRACTICE_EXERCISES: PracticeExercise[] = [
     id: "chat-reconnect",
     title: "Live Chat Reconnect Storm",
     shortTitle: "Chat Reconnect",
+    hasDeploymentView: true,
     domain: "traffic",
     difficulty: "Intermediate",
     skill: "Load Balancing & Backoff",
@@ -428,6 +453,12 @@ export const PRACTICE_EXERCISES: PracticeExercise[] = [
     summary: "Recover thousands of simulated client connections while keeping message delivery responsive.",
     brief:
       "A regional edge blip disconnects 6,000 live chat clients at t=8s. All clients immediately attempt to reconnect simultaneously, hammering the single Chat Gateway (250 conn/s cap) and stalling live message delivery. Add a Load Balancer, scale Chat Gateway instances, or add a Rate Limiter / jitter backoff so clients reconnect smoothly while p95 message latency stays <= 90 ms.",
+    sourceLabel: "System Design Interview · Real-Time Chat & Reconnect Storms",
+    sourceUrl: "https://blog.bytebytego.com/p/system-design-interview-books-volume",
+    boundaries: [
+      { id: "b-cr-edge", label: "Regional Edge Gateways", x: 170, y: 30, width: 280, height: 230, tone: "cobalt" },
+      { id: "b-cr-bus", label: "Message Delivery Core", x: 520, y: 108, width: 200, height: 152, tone: "amber" },
+    ],
     constraints: [
       "Reconnect storm hits at t=8–18s (600 reconnects/s)",
       "Keep p95 message latency <= 90 ms and reconnect success >= 98%",
@@ -491,6 +522,11 @@ export const PRACTICE_EXERCISES: PracticeExercise[] = [
     summary: "Process uploads in the background and isolate jobs that keep failing.",
     brief:
       "Users upload 50 images/sec to Object Storage and enqueue resize jobs. Starting at t=10s, 8% of uploads are corrupted poison-pill files that fail repeatedly. Without a Dead-Letter Queue (DLQ), poison jobs loop forever, starving valid thumbnails and piling up the queue. Wire a Dead-Letter Queue to the Worker Pool and configure a sensible retry limit (2–3) so valid uploads finish fast while poison jobs are isolated.",
+    sourceLabel: "System Design Interview · Async File Processing & Poison Pills",
+    sourceUrl: "https://blog.bytebytego.com/p/system-design-interview-books-volume",
+    boundaries: [
+      { id: "b-ip-async", label: "Background Resize Pipeline", x: 196, y: 150, width: 616, height: 146, tone: "amber" },
+    ],
     constraints: [
       "Poison-pill files arrive during t=10–24s (8% of uploads)",
       "Valid image success rate must stay >= 99% and poison jobs isolated in DLQ",
@@ -558,6 +594,7 @@ export const PRACTICE_EXERCISES: PracticeExercise[] = [
     id: "db-failover",
     title: "Slow Database Failover",
     shortTitle: "DB Failover",
+    hasDeploymentView: true,
     domain: "data",
     difficulty: "Advanced",
     skill: "Failover & Replica Lag",
@@ -565,6 +602,12 @@ export const PRACTICE_EXERCISES: PracticeExercise[] = [
     summary: "Recover after the primary goes offline and account for replica lag.",
     brief:
       "Your catalog service serves 200 req/s (85% reads, 15% writes). At t=12s, Primary DB goes offline for 10 seconds before failover completes. Without a Read Replica and Cache, all traffic fails during the outage; however, a Read Replica with high replication lag serves stale reads. Wire a Read Replica with low lag (<= 2s) and a Cache so reads stay available and stale reads stay below 5%.",
+    sourceLabel: "Designing Data-Intensive Applications · Replication & Failover",
+    sourceUrl: "https://www.oreilly.com/library/view/designing-data-intensive/9781098119058/",
+    boundaries: [
+      { id: "b-df-az1", label: "AZ-1 Primary Region", x: 498, y: 184, width: 218, height: 132, tone: "cobalt" },
+      { id: "b-df-az2", label: "AZ-2 Standby / Read Tier", x: 498, y: 26, width: 218, height: 132, tone: "teal" },
+    ],
     constraints: [
       "Primary DB goes offline during t=12–21s (10s outage)",
       "Overall availability >= 85% and stale read ratio <= 5%",
@@ -628,6 +671,12 @@ export const PRACTICE_EXERCISES: PracticeExercise[] = [
     summary: "Deliver a burst of notifications under a provider rate limit while keeping urgent messages moving.",
     brief:
       "A marketing campaign triggers a 260 msg/s notification burst for 14 seconds (15% urgent OTP/security alerts, 85% marketing). The External Provider enforces a strict 120 msg/s rate limit and rejects excess calls with 429 errors. Add a Rate Limiter (with Priority for urgent enabled) or a Queue + Worker Pool ahead of the provider so 0 urgent alerts are dropped and 429 rejections drop to zero.",
+    sourceLabel: "System Design Interview · Notification Fan-out & Rate Limits",
+    sourceUrl: "https://blog.bytebytego.com/p/system-design-interview-books-volume",
+    boundaries: [
+      { id: "b-nf-svc", label: "Notification Dispatch Boundary", x: 24, y: 108, width: 424, height: 152, tone: "cobalt" },
+      { id: "b-nf-ext", label: "External SMS/Push Provider", x: 496, y: 108, width: 212, height: 152, tone: "neutral" },
+    ],
     constraints: [
       "External Provider hard rate limit: 120 msg/s",
       "Urgent OTP alerts (15% of traffic) must have 100% delivery and <= 500 ms delay",
@@ -678,6 +727,13 @@ export const PRACTICE_EXERCISES: PracticeExercise[] = [
       { id: "nf-e1", from: "notif-svc", to: "sms-provider", label: "POST /send", kind: "sync" },
     ],
   },
+];
+
+export const PRACTICE_EXERCISES: PracticeExercise[] = [
+  EXTENDED_PRACTICE_EXERCISES[0],
+  CORE_PRACTICE_EXERCISES[0],
+  ...CORE_PRACTICE_EXERCISES.slice(1),
+  ...EXTENDED_PRACTICE_EXERCISES.slice(1),
 ];
 
 export function getPracticeExercise(

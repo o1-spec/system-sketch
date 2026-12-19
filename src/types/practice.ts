@@ -1,4 +1,5 @@
 export type PracticeExerciseId =
+  | "message-search"
   | "payment-checkout"
   | "order-queue"
   | "url-shortener"
@@ -6,7 +7,10 @@ export type PracticeExerciseId =
   | "chat-reconnect"
   | "image-pipeline"
   | "db-failover"
-  | "notification-fanout";
+  | "notification-fanout"
+  | "ride-dispatch"
+  | "video-premiere"
+  | "live-analytics";
 
 export type PracticeDomainFilter = "traffic" | "data" | "reliability";
 
@@ -31,13 +35,27 @@ export type PracticeNodeKind =
   | "replica"
   | "storage"
   | "queue"
+  | "partitioned-log"
   | "dlq"
   | "idempotency"
+  | "geo-index"
+  | "search-index"
   | "external";
 
-export type PracticeEdgeKind = "sync" | "async";
+export type PracticeEdgeKind = "sync" | "async" | "replication";
 
 export type PracticeFlowGroup = "checkout" | "webhook" | "confirm" | "default";
+
+export interface PracticeBoundary {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  tone?: "neutral" | "cobalt" | "amber" | "teal";
+  deploymentOnly?: boolean;
+}
 
 export interface PracticeNodeConfig {
   workers?: number;
@@ -48,11 +66,17 @@ export interface PracticeNodeConfig {
   priorityUrgent?: boolean;
   maxQueueDepth?: number;
   cacheHitPct?: number;
+  prewarmEnabled?: boolean;
   replicaLagSec?: number;
   retryLimit?: number;
   lockMode?: "none" | "pessimistic" | "optimistic";
   jitterEnabled?: boolean;
   idempotencyEnabled?: boolean;
+  batchGrouping?: "global" | "by-shard";
+  shardSlowdown?: boolean;
+  staleLocationTtlSec?: number;
+  partitionKey?: "tenant_id" | "tenant_salted";
+  watermarkSec?: number;
   offline?: boolean;
 }
 
@@ -106,12 +130,15 @@ export interface PracticeExercise {
   title: string;
   shortTitle: string;
   featured?: boolean;
+  hasDeploymentView?: boolean;
   domain: PracticeDomainFilter;
   difficulty: PracticeDifficulty;
   skill: string;
   category: string;
   summary: string;
   brief: string;
+  sourceLabel: string;
+  sourceUrl: string;
   constraints: string[];
   assumptions: string[];
   hints: string[];
@@ -120,6 +147,7 @@ export interface PracticeExercise {
   durationSec: number;
   phases: WorkloadPhase[];
   targets: PracticeTargetDef[];
+  boundaries: PracticeBoundary[];
   trayItems: PracticeTrayItem[];
   starterNodes: PracticeNode[];
   starterEdges: PracticeEdge[];
@@ -132,6 +160,8 @@ export interface SimNodeSnapshot {
   queueDepth?: number;
   staleReadPct?: number;
   dlqCount?: number;
+  lagSec?: number;
+  downstreamImpact?: string;
   status: "healthy" | "warning" | "overloaded" | "offline";
 }
 
@@ -153,6 +183,8 @@ export interface SimFrame {
   dlqTotal?: number;
   oversoldTotal?: number;
   staleReadsTotal?: number;
+  shardALagSec?: number;
+  shardBLagSec?: number;
   nodeSnapshots: Record<string, SimNodeSnapshot>;
 }
 
@@ -171,6 +203,8 @@ export interface SampleTraceHop {
   flowGroup?: PracticeFlowGroup;
   action: string;
   timing: string;
+  queueWait?: string;
+  retries?: number;
   status: "ok" | "slow" | "error";
 }
 
@@ -231,5 +265,11 @@ export interface PracticeSimulationResult {
     oversoldTotal?: number;
     staleReadsTotal?: number;
     workerBudgetUsed?: number;
+    shardAMaxLagSec?: number;
+    shardBRecoverySec?: number | null;
+    doubleAssignmentsTotal?: number;
+    staleMatchPct?: number;
+    hotPartitionLagSec?: number;
+    countAccuracyPct?: number;
   };
 }

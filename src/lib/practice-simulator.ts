@@ -9,6 +9,13 @@ import type {
   SimNodeSnapshot,
   TargetEvaluation,
 } from "@/types/practice";
+import {
+  simulateLiveAnalytics,
+  simulateMessageSearch,
+  simulateRideDispatch,
+  simulateVideoPremiere,
+  validateExtendedExercise,
+} from "./practice-simulator-extended";
 
 function hasDirectEdge(
   edges: PracticeEdge[],
@@ -60,6 +67,14 @@ export function validatePracticeArchitecture(
   nodes: PracticeNode[],
   edges: PracticeEdge[]
 ): string[] {
+  if (
+    exercise.id === "message-search" ||
+    exercise.id === "ride-dispatch" ||
+    exercise.id === "video-premiere" ||
+    exercise.id === "live-analytics"
+  ) {
+    return validateExtendedExercise(exercise, nodes, edges);
+  }
   const errors: string[] = [];
 
   if (exercise.id === "order-queue") {
@@ -1788,6 +1803,14 @@ export function runPracticeSimulation(
   }
 
   switch (exercise.id) {
+    case "message-search":
+      return simulateMessageSearch(exercise, nodes);
+    case "ride-dispatch":
+      return simulateRideDispatch(exercise, nodes);
+    case "video-premiere":
+      return simulateVideoPremiere(exercise, nodes);
+    case "live-analytics":
+      return simulateLiveAnalytics(exercise, nodes);
     case "payment-checkout":
       return simulatePaymentCheckout(exercise, nodes, edges);
     case "order-queue":

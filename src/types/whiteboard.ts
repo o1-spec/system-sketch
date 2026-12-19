@@ -6,6 +6,7 @@ export type WhiteboardTool =
   | "text"
   | "arrow"
   | "freehand"
+  | "eraser"
   | "frame";
 
 export type ElementStrokeColor = "ink" | "cobalt" | "muted";

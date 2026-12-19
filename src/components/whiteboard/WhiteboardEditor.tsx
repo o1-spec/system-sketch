@@ -108,6 +108,12 @@ type InteractionState =
       baseBoard: BoardState;
     }
   | {
+      kind: "erase";
+      baseBoard: BoardState;
+      erasedIds: Set<string>;
+      trail: Point[];
+    }
+  | {
       kind: "marquee";
       startWorld: Point;
     }
@@ -127,6 +133,34 @@ function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
+function eraseElementsFromBoard(
+  prev: BoardState,
+  idsToDelete: Set<string>
+): BoardState {
+  if (idsToDelete.size === 0) return prev;
+  return {
+    ...prev,
+    elements: prev.elements
+      .filter((el) => !idsToDelete.has(el.id))
+      .map((el) => {
+        if (el.type !== "arrow") return el;
+        const startDetached =
+          el.startBinding && idsToDelete.has(el.startBinding.elementId);
+        const endDetached =
+          el.endBinding && idsToDelete.has(el.endBinding.elementId);
+        if (!startDetached && !endDetached) return el;
+        const resolved = resolveArrowEndpoints(el, prev.elements);
+        return {
+          ...el,
+          start: resolved.start,
+          end: resolved.end,
+          startBinding: startDetached ? null : el.startBinding,
+          endBinding: endDetached ? null : el.endBinding,
+        };
+      }),
+  };
+}
+
 const TOOL_ITEMS: { id: WhiteboardTool; label: string; shortcut: string }[] = [
   { id: "select", label: "Select", shortcut: "V" },
   { id: "pan", label: "Pan", shortcut: "H" },
@@ -134,6 +168,7 @@ const TOOL_ITEMS: { id: WhiteboardTool; label: string; shortcut: string }[] = [
   { id: "ellipse", label: "Ellipse", shortcut: "O" },
   { id: "arrow", label: "Arrow", shortcut: "A" },
   { id: "freehand", label: "Draw", shortcut: "P" },
+  { id: "eraser", label: "Eraser", shortcut: "E" },
   { id: "text", label: "Text", shortcut: "T" },
 ];
 
@@ -173,6 +208,14 @@ function ToolIcon({ tool }: { tool: WhiteboardTool }) {
       return (
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
           <path d="M2.5 12.25C4.5 9 6 6.25 7.5 8.25C9 10.25 10.75 4.25 13.5 3.75" />
+        </svg>
+      );
+    case "eraser":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+          <path d="M9.6 3.1L13.4 6.9C13.8 7.3 13.8 7.95 13.4 8.35L8.65 13.1H5.1L2.6 10.6C2.2 10.2 2.2 9.55 2.6 9.15L8.15 3.1C8.55 2.7 9.2 2.7 9.6 3.1Z" />
+          <path d="M6.2 5.4L10.9 10.1" />
+          <path d="M8.65 13.1H13.5" />
         </svg>
       );
     case "text":
@@ -246,6 +289,7 @@ export function WhiteboardEditor({
   const [snapTargetId, setSnapTargetId] = useState<string | null>(null);
   const [marqueeRect, setMarqueeRect] = useState<Rect | null>(null);
   const [draftFrameRect, setDraftFrameRect] = useState<Rect | null>(null);
+  const [eraserTrail, setEraserTrail] = useState<Point[]>([]);
   const [inlineEditId, setInlineEditId] = useState<string | null>(null);
   const [spacePressed, setSpacePressed] = useState(false);
   const inlineTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1098,6 +1142,7 @@ export function WhiteboardEditor({
         else if (key === "o") setTool("ellipse");
         else if (key === "a") setTool("arrow");
         else if (key === "p") setTool("freehand");
+        else if (key === "e") setTool("eraser");
         else if (key === "t") setTool("text");
       }
     };
@@ -1247,10 +1292,12 @@ export function WhiteboardEditor({
         if (
           prevInteraction.kind === "draw-freehand" ||
           prevInteraction.kind === "draw-shape" ||
-          prevInteraction.kind === "draw-arrow"
+          prevInteraction.kind === "draw-arrow" ||
+          prevInteraction.kind === "erase"
         ) {
           setLive(() => prevInteraction.baseBoard);
           setSelectedIds(new Set());
+          setEraserTrail([]);
         } else if (prevInteraction.kind === "marquee") {
           setMarqueeRect(null);
         } else if (prevInteraction.kind === "frame") {
@@ -1367,6 +1414,29 @@ export function WhiteboardEditor({
           elementId: id,
           startWorld: world,
           baseBoard,
+        };
+        return;
+      }
+
+      if (effectiveTool === "eraser") {
+        const baseBoard = boardRef.current;
+        const erasedIds = new Set<string>();
+        const hit = hitTestElement(
+          world,
+          baseBoard.elements,
+          cameraRef.current.zoom
+        );
+        if (hit) {
+          erasedIds.add(hit.id);
+          setLive(() => eraseElementsFromBoard(baseBoard, erasedIds));
+        }
+        setSelectedIds(new Set());
+        setEraserTrail([world]);
+        interactionRef.current = {
+          kind: "erase",
+          baseBoard,
+          erasedIds,
+          trail: [world],
         };
         return;
       }
@@ -1551,6 +1621,34 @@ export function WhiteboardEditor({
               : el
           ),
         }));
+        return;
+      }
+
+      if (state.kind === "erase") {
+        const prevPt = state.trail[state.trail.length - 1];
+        const nextTrail = [...state.trail.slice(-18), world];
+        state.trail = nextTrail;
+        setEraserTrail(nextTrail);
+
+        const zoom = cameraRef.current.zoom;
+        const samplePoints = prevPt
+          ? [
+              { x: (prevPt.x + world.x) / 2, y: (prevPt.y + world.y) / 2 },
+              world,
+            ]
+          : [world];
+
+        let changed = false;
+        for (const pt of samplePoints) {
+          const hit = hitTestElement(pt, boardRef.current.elements, zoom);
+          if (hit && !state.erasedIds.has(hit.id)) {
+            state.erasedIds.add(hit.id);
+            changed = true;
+          }
+        }
+        if (changed) {
+          setLive(() => eraseElementsFromBoard(state.baseBoard, state.erasedIds));
+        }
         return;
       }
 
@@ -1771,6 +1869,14 @@ export function WhiteboardEditor({
         } else {
           commitWithBase(state.baseBoard, current);
           setTool("select");
+        }
+        return;
+      }
+
+      if (state.kind === "erase") {
+        setEraserTrail([]);
+        if (state.erasedIds.size > 0) {
+          commitWithBase(state.baseBoard, boardRef.current);
         }
         return;
       }
@@ -2551,6 +2657,31 @@ export function WhiteboardEditor({
                 activeFocusRect={displayedFocusRect}
                 activeStepBadge={displayedStepBadge}
               />
+
+              {!isPreviewing && eraserTrail.length > 0 && (
+                <g pointerEvents="none">
+                  {eraserTrail.length > 1 && (
+                    <polyline
+                      fill="none"
+                      stroke="#DC2626"
+                      strokeWidth={14 / camera.zoom}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      opacity={0.14}
+                      points={eraserTrail.map((p) => `${p.x},${p.y}`).join(" ")}
+                    />
+                  )}
+                  <circle
+                    cx={eraserTrail[eraserTrail.length - 1].x}
+                    cy={eraserTrail[eraserTrail.length - 1].y}
+                    r={8 / camera.zoom}
+                    fill="#FCFBF8"
+                    fillOpacity={0.75}
+                    stroke="#DC2626"
+                    strokeWidth={1.3 / camera.zoom}
+                  />
+                </g>
+              )}
 
               {!isPreviewing && !inlineEditId && singleSelected && singleBounds && (
                 <g>

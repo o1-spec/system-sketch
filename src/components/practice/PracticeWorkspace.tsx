@@ -23,6 +23,7 @@ import { PracticeTimelineChart } from "./PracticeTimelineChart";
 
 type AnalysisTab = "timeline" | "traces" | "results";
 type MobileTab = "canvas" | "brief" | "inspector" | "analysis";
+type WorkspaceView = "architecture" | "trace" | "run";
 
 interface FlowPulse {
   id: string;
@@ -208,6 +209,8 @@ export function PracticeWorkspace({
   const [showHints, setShowHints] = useState(false);
   const [analysisTab, setAnalysisTab] = useState<AnalysisTab>("timeline");
   const [mobileTab, setMobileTab] = useState<MobileTab>("canvas");
+  const [workspaceView, setWorkspaceView] = useState<WorkspaceView>("run");
+  const [showDeployment, setShowDeployment] = useState(false);
   const [pulses, setPulses] = useState<FlowPulse[]>([]);
   const [zoom, setZoom] = useState(1);
   const [nodeSeq, setNodeSeq] = useState(1);
@@ -419,6 +422,23 @@ export function PracticeWorkspace({
     const result = simResult && simResult.valid ? simResult : executeFreshRun();
     if (!result) return;
     setCurrentSecond(Math.max(0, Math.min(second, result.frames.length - 1)));
+  }
+
+  function handleSwitchView(nextView: WorkspaceView) {
+    setWorkspaceView(nextView);
+    if (nextView === "trace") {
+      const res = simResult && simResult.valid ? simResult : executeFreshRun();
+      if (res && res.sampleTraces.length > 0) {
+        const chosen =
+          res.sampleTraces.find((t) => t.id === selectedTraceId) ??
+          res.sampleTraces[0];
+        handleInspectTrace(chosen);
+      }
+      setAnalysisTab("traces");
+    } else if (nextView === "architecture") {
+      setIsRunning(false);
+      setHighlightedNodeIds([]);
+    }
   }
 
   function handleInspectTrace(trace: PracticeSampleTrace) {
@@ -663,6 +683,15 @@ export function PracticeWorkspace({
         <p className="mt-1 text-xs leading-relaxed text-ink-muted">
           {exercise.brief}
         </p>
+        <a
+          href={exercise.sourceUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-1.5 inline-flex items-center gap-1 font-mono text-[10px] text-cobalt hover:underline"
+        >
+          <span>Source: {exercise.sourceLabel}</span>
+          <span aria-hidden="true">↗</span>
+        </a>
       </div>
 
       <div className="rounded-md border border-rule bg-paper/70 p-2.5">
@@ -1081,7 +1110,9 @@ export function PracticeWorkspace({
                 ? "DLQ jobs"
                 : selectedNode.kind === "queue"
                   ? "Queue depth"
-                  : "Current load"}
+                  : selectedNode.kind === "search-index" || selectedNode.kind === "partitioned-log"
+                    ? "Index / Part. lag"
+                    : "Current load"}
             </div>
             <div className="mt-0.5 font-mono text-sm font-semibold text-ink">
               {snap
@@ -1089,7 +1120,9 @@ export function PracticeWorkspace({
                   ? `${snap.dlqCount ?? 0}`
                   : selectedNode.kind === "queue"
                     ? `${snap.queueDepth ?? 0}`
-                    : `${snap.load}/s`
+                    : snap.lagSec !== undefined
+                      ? `${snap.lagSec}s`
+                      : `${snap.load}/s`
                 : "—"}
             </div>
           </div>
@@ -1108,6 +1141,15 @@ export function PracticeWorkspace({
             </div>
           </div>
         </div>
+
+        {snap?.downstreamImpact && (
+          <div className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-900">
+            <span className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.06em]">
+              Downstream impact:
+            </span>{" "}
+            {snap.downstreamImpact}
+          </div>
+        )}
 
         <div className="space-y-2.5 rounded-md border border-rule bg-sheet p-2.5">
           <div className="font-mono text-[10px] uppercase tracking-[0.1em] text-ink-subtle">
@@ -1355,6 +1397,133 @@ export function PracticeWorkspace({
                 {selectedNode.config.idempotencyEnabled ? "ON" : "OFF"}
               </button>
             </div>
+          )}
+
+          {selectedNode.config.batchGrouping !== undefined && (
+            <div>
+              <div className="mb-1 text-xs font-medium text-ink">
+                Work grouping
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                {(
+                  [
+                    ["global", "Global FIFO"],
+                    ["by-shard", "By Shard"],
+                  ] as const
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => updateSelectedConfig({ batchGrouping: val })}
+                    className={`rounded border py-1 font-mono text-[10px] ${
+                      selectedNode.config.batchGrouping === val
+                        ? "border-cobalt bg-cobalt text-white"
+                        : "border-rule bg-paper text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {selectedNode.config.staleLocationTtlSec !== undefined && (
+            <label className="block">
+              <div className="flex items-center justify-between text-xs text-ink">
+                <span>Freshness TTL</span>
+                <span className="font-mono font-semibold text-cobalt">
+                  {selectedNode.config.staleLocationTtlSec}s
+                </span>
+              </div>
+              <input
+                type="range"
+                min={2}
+                max={30}
+                step={1}
+                value={selectedNode.config.staleLocationTtlSec}
+                onChange={(e) =>
+                  updateSelectedConfig({
+                    staleLocationTtlSec: Number(e.target.value),
+                  })
+                }
+                className="mt-1 w-full accent-cobalt"
+              />
+            </label>
+          )}
+
+          {selectedNode.config.prewarmEnabled !== undefined && (
+            <div className="flex items-center justify-between gap-2 rounded border border-rule bg-paper/70 px-2.5 py-1.5">
+              <span className="text-xs font-medium text-ink">Pre-warm cache</span>
+              <button
+                type="button"
+                onClick={() =>
+                  updateSelectedConfig({
+                    prewarmEnabled: !selectedNode.config.prewarmEnabled,
+                  })
+                }
+                className={`rounded-full px-2.5 py-0.5 font-mono text-[10.5px] font-semibold ${
+                  selectedNode.config.prewarmEnabled
+                    ? "bg-cobalt text-white"
+                    : "border border-rule-strong bg-sheet text-ink-muted"
+                }`}
+              >
+                {selectedNode.config.prewarmEnabled ? "ON" : "OFF"}
+              </button>
+            </div>
+          )}
+
+          {selectedNode.config.partitionKey !== undefined && (
+            <div>
+              <div className="mb-1 text-xs font-medium text-ink">
+                Partition key
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                {(
+                  [
+                    ["tenant_id", "tenant_id"],
+                    ["tenant_salted", "tenant_salted"],
+                  ] as const
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => updateSelectedConfig({ partitionKey: val })}
+                    className={`rounded border py-1 font-mono text-[10px] ${
+                      selectedNode.config.partitionKey === val
+                        ? "border-cobalt bg-cobalt text-white"
+                        : "border-rule bg-paper text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {selectedNode.config.watermarkSec !== undefined && (
+            <label className="block">
+              <div className="flex items-center justify-between text-xs text-ink">
+                <span>Late-event watermark</span>
+                <span className="font-mono font-semibold text-cobalt">
+                  {selectedNode.config.watermarkSec}s
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={10}
+                step={1}
+                value={selectedNode.config.watermarkSec}
+                onChange={(e) =>
+                  updateSelectedConfig({
+                    watermarkSec: Number(e.target.value),
+                  })
+                }
+                className="mt-1 w-full accent-cobalt"
+              />
+            </label>
           )}
 
           {(selectedNode.kind === "cache" ||
@@ -1758,6 +1927,35 @@ export function PracticeWorkspace({
             <span className="text-rule-strong">|</span>
             <span className="text-cobalt">{activePhase?.label}</span>
           </div>
+
+          <div
+            role="tablist"
+            aria-label="Workspace view mode"
+            className="hidden items-center rounded border border-rule bg-paper p-0.5 sm:flex"
+          >
+            {(
+              [
+                ["architecture", "Architecture"],
+                ["trace", "Trace"],
+                ["run", "Run"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={workspaceView === key}
+                onClick={() => handleSwitchView(key)}
+                className={`rounded-xs px-2 py-0.5 text-[11px] font-medium transition ${
+                  workspaceView === key
+                    ? "bg-sheet text-cobalt shadow-2xs"
+                    : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -1919,6 +2117,52 @@ export function PracticeWorkspace({
                 fill="url(#practice-grid-v3)"
               />
 
+              {(workspaceView === "architecture" || showDeployment) &&
+                exercise.boundaries.map((b) => (
+                  <g key={b.id}>
+                    <rect
+                      x={b.x}
+                      y={b.y}
+                      width={b.width}
+                      height={b.height}
+                      rx={10}
+                      fill={
+                        b.tone === "amber"
+                          ? "#FFFBEB"
+                          : b.tone === "teal"
+                            ? "#F0FDF9"
+                            : b.tone === "cobalt"
+                              ? "#EEF3FF"
+                              : "#F3EFE7"
+                      }
+                      fillOpacity={showDeployment ? 0.52 : 0.32}
+                      stroke={
+                        b.tone === "amber"
+                          ? "#D97706"
+                          : b.tone === "teal"
+                            ? "#0F766E"
+                            : b.tone === "cobalt"
+                              ? "#1B4DFF"
+                              : "#A8A095"
+                      }
+                      strokeWidth={1.1}
+                      strokeDasharray="6 4"
+                      opacity={0.75}
+                    />
+                    <text
+                      x={b.x + 10}
+                      y={b.y + 14}
+                      fontSize="8.5"
+                      fontFamily="var(--font-mono), monospace"
+                      fontWeight="600"
+                      fill="#5C574F"
+                      letterSpacing="0.06em"
+                    >
+                      {b.label.toUpperCase()}
+                    </text>
+                  </g>
+                ))}
+
               {edges.map((edge) => {
                 const from = nodes.find((n) => n.id === edge.from);
                 const to = nodes.find((n) => n.id === edge.to);
@@ -1966,7 +2210,20 @@ export function PracticeWorkspace({
                       fill="none"
                       stroke={stroke}
                       strokeWidth={isSelected || isHighlighted ? 2.2 : 1.5}
-                      strokeDasharray={edge.kind === "async" ? "5 3.5" : undefined}
+                      strokeDasharray={
+                        edge.kind === "async"
+                          ? "5 3.5"
+                          : edge.kind === "replication"
+                            ? "2 3"
+                            : undefined
+                      }
+                      opacity={
+                        workspaceView === "trace" &&
+                        highlightedNodeIds.length > 0 &&
+                        !isHighlighted
+                          ? 0.25
+                          : 1
+                      }
                       markerEnd={marker}
                     />
                     <rect
@@ -2035,9 +2292,16 @@ export function PracticeWorkspace({
                 const queueDepth = snap?.queueDepth ?? 0;
 
                 return (
-                  <g
+                    <g
                     key={node.id}
                     transform={`translate(${node.x}, ${node.y})`}
+                    opacity={
+                      workspaceView === "trace" &&
+                      highlightedNodeIds.length > 0 &&
+                      !isEventHit
+                        ? 0.38
+                        : 1
+                    }
                     onPointerDown={(e) => handleNodePointerDown(e, node)}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -2158,6 +2422,20 @@ export function PracticeWorkspace({
                 );
               })}
             </svg>
+
+            {exercise.hasDeploymentView && (
+              <button
+                type="button"
+                onClick={() => setShowDeployment((v) => !v)}
+                className={`absolute top-2.5 left-3 rounded border px-2.5 py-1 font-mono text-[10px] font-medium backdrop-blur transition ${
+                  showDeployment
+                    ? "border-cobalt bg-cobalt text-white"
+                    : "border-rule bg-sheet/95 text-ink-muted hover:border-cobalt hover:text-cobalt"
+                }`}
+              >
+                {showDeployment ? "Deployment zones: ON" : "Deployment zones"}
+              </button>
+            )}
 
             <div className="pointer-events-none absolute bottom-2.5 left-3 hidden items-center gap-3 rounded border border-rule bg-sheet/90 px-2.5 py-1 font-mono text-[10px] text-ink-muted backdrop-blur sm:flex">
               {exercise.id === "payment-checkout" ? (
