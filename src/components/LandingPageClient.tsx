@@ -66,10 +66,19 @@ export function LandingPageClient() {
           </span>
         </Link>
 
-        <div className="flex items-center gap-4">
-          <span className="hidden font-mono text-[11px] tracking-[0.08em] text-ink-subtle uppercase sm:inline">
-            Whiteboard · Guided View
-          </span>
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-4">
+          <Link
+            href="/practice"
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-sm px-2.5 text-xs font-medium text-ink-muted transition-colors hover:text-cobalt sm:h-9 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+          >
+            <span>Practice</span>
+          </Link>
+          <Link
+            href="/systems"
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-sm px-2.5 text-xs font-medium text-ink-muted transition-colors hover:text-cobalt sm:h-9 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+          >
+            <span>System Design Lab</span>
+          </Link>
           <Link
             href="/boards"
             className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-sm border border-rule-strong bg-sheet px-3 text-xs font-medium text-ink transition-colors hover:border-cobalt hover:text-cobalt sm:h-9 sm:px-3.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"

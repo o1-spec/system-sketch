@@ -491,6 +491,20 @@ export function MyBoardsClient() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/practice"
+              className="inline-flex h-9 items-center rounded-sm border border-rule-strong bg-sheet px-3 text-xs font-medium text-ink-muted transition-colors hover:border-cobalt hover:text-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+            >
+              Practice
+            </Link>
+
+            <Link
+              href="/systems"
+              className="inline-flex h-9 items-center rounded-sm border border-rule-strong bg-sheet px-3 text-xs font-medium text-ink-muted transition-colors hover:border-cobalt hover:text-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+            >
+              System Lab
+            </Link>
+
             <button
               type="button"
               onClick={handleImportClick}
