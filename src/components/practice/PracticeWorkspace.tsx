@@ -208,6 +208,10 @@ export function PracticeWorkspace({
   const validationErrors = validatePracticeArchitecture(exercise, nodes, edges);
   const canRun = validationErrors.length === 0;
 
+  useEffect(() => {
+    document.title = `${exercise.shortTitle} — System Design Practice — System Sketch`;
+  }, [exercise.shortTitle]);
+
   const currentFrame =
     simResult && simResult.frames.length > 0
       ? simResult.frames[Math.min(currentSecond, simResult.frames.length - 1)]

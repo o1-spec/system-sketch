@@ -22,16 +22,47 @@ const ibmPlexMono = IBM_Plex_Mono({
   display: "swap",
 });
 
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
+
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  themeColor: "#F7F4EE",
 };
 
 export const metadata: Metadata = {
-  title: "System Sketch — A whiteboard you can walk people through",
+  metadataBase: new URL(siteUrl),
+  applicationName: "System Sketch",
+  title: {
+    default: "System Sketch — A whiteboard you can walk people through",
+    template: "%s — System Sketch",
+  },
   description:
-    "Sketch ideas, wireframes, and connected systems on a warm drafting whiteboard—then walk people through step by step.",
+    "Sketch ideas, wireframes, and connected systems on a warm drafting whiteboard, practice system design with live simulations, and walk people through step by step.",
+  keywords: [
+    "System Sketch",
+    "whiteboard",
+    "system design",
+    "architecture diagram",
+    "guided walkthrough",
+    "system design practice",
+    "interactive simulator",
+  ],
+  openGraph: {
+    type: "website",
+    siteName: "System Sketch",
+    locale: "en_US",
+    title: "System Sketch — A whiteboard you can walk people through",
+    description:
+      "Sketch ideas, wireframes, and connected systems on a warm drafting whiteboard, practice system design with live simulations, and walk people through step by step.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "System Sketch — A whiteboard you can walk people through",
+    description:
+      "A drafting whiteboard with Guided Views and interactive system design practice.",
+  },
 };
 
 export default function RootLayout({

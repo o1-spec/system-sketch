@@ -3,9 +3,13 @@ import type { Metadata } from "next";
 import { MyBoardsClient } from "@/components/boards/MyBoardsClient";
 
 export const metadata: Metadata = {
-  title: "My Boards — System Sketch",
+  title: "My Boards",
   description:
     "Return to your cloud and local whiteboards, start a blank sheet, or open a starter template.",
+  robots: {
+    index: false,
+    follow: false,
+  },
 };
 
 export default function BoardsPage() {
