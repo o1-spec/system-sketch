@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PRACTICE_EXERCISES } from "@/data/practice-exercises";
+import { PRACTICE_JOURNEYS } from "@/data/practice-journeys";
+import { readJourneySummaryProgress } from "@/lib/journey-storage";
 import type {
   PracticeDomainFilter,
   PracticeExercise,
@@ -164,10 +166,21 @@ export function PracticeHomeClient() {
   const [filter, setFilter] = useState<FilterValue>("all");
   const [search, setSearch] = useState("");
   const [progress, setProgress] = useState<Record<string, PracticeProgressEntry>>({});
+  const [journeyProg, setJourneyProg] = useState<
+    Record<string, { started: boolean; completedCount: number; currentChapter: number }>
+  >({});
 
   useEffect(() => {
     const raf = window.requestAnimationFrame(() => {
       setProgress(readPracticeProgress());
+      const jp: Record<
+        string,
+        { started: boolean; completedCount: number; currentChapter: number }
+      > = {};
+      for (const j of PRACTICE_JOURNEYS) {
+        jp[j.id] = readJourneySummaryProgress(j.id);
+      }
+      setJourneyProg(jp);
     });
     return () => window.cancelAnimationFrame(raf);
   }, []);
@@ -300,6 +313,62 @@ export function PracticeHomeClient() {
             </div>
           </div>
         </div>
+
+        {showFeatured && (
+          <section aria-label="Guided 6-chapter journeys" className="mt-6">
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-cobalt">
+                Guided Design Journeys · 6 Chapters
+              </div>
+              <span className="hidden font-mono text-[10.5px] text-ink-subtle sm:inline">
+                Clarify → Estimate → API → Happy Path → Failures → Operate
+              </span>
+            </div>
+            <div className="grid gap-3 md:grid-cols-3">
+              {PRACTICE_JOURNEYS.map((j) => {
+                const jp = journeyProg[j.id];
+                return (
+                  <Link
+                    key={j.id}
+                    href={`/practice/journey/${j.id}`}
+                    className="group flex flex-col justify-between rounded-lg border border-rule-strong bg-sheet p-4 transition hover:border-cobalt hover:shadow-xs"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded border border-cobalt/30 bg-cobalt-tint px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-cobalt">
+                          6 Chapters
+                        </span>
+                        <span className="font-mono text-[10px] text-ink-subtle">
+                          ~{j.estimatedMinutes} min
+                        </span>
+                      </div>
+                      <h2 className="mt-2 font-display text-base font-semibold text-ink transition-colors group-hover:text-cobalt">
+                        {j.title}
+                      </h2>
+                      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-muted">
+                        {j.brief}
+                      </p>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between border-t border-rule pt-2.5">
+                      <span className="font-mono text-[10px] text-ink-subtle">
+                        {jp?.completedCount
+                          ? `${jp.completedCount}/6 verified`
+                          : j.domain}
+                      </span>
+                      <span className="font-mono text-[11px] font-medium text-cobalt group-hover:underline">
+                        {jp?.completedCount === 6
+                          ? "Completed · Review →"
+                          : jp?.started
+                            ? `Resume Ch. ${jp.currentChapter} →`
+                            : "Start journey →"}
+                      </span>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {showFeatured && (
           <section
