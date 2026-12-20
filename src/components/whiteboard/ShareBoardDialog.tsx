@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { CollaborateSection } from "./CollaborateSection";
 import { toSafeFilename } from "@/lib/boards-storage";
 import {
   downloadBoardFile,
@@ -258,6 +259,13 @@ export function ShareBoardDialog({
             ×
           </button>
         </div>
+
+        {cloudPublish && (
+          <CollaborateSection
+            boardId={cloudPublish.boardId}
+            onToast={onToast}
+          />
+        )}
 
         <p className="mt-1.5 font-mono text-[11px] text-ink-subtle">
           {elements.length} {elements.length === 1 ? "object" : "objects"} ·{" "}

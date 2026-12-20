@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isSameOriginRequest } from "@/lib/auth/csrf";
 import { mapBoardRow, type BoardDbRow } from "@/lib/auth/mappers";
 import { getServerAuthSession, isAppAuthConfigured } from "@/lib/auth/session";
+import { getBoardAccess } from "@/lib/boards/access";
 import { getPool } from "@/lib/db";
 
 const NO_STORE = { "Cache-Control": "no-store, max-age=0" };
@@ -43,14 +44,8 @@ export async function GET(
     );
   }
 
-  const { rows } = await pool.query<BoardDbRow>(
-    `select * from public.boards
-     where id = $1 and owner_id = $2
-     limit 1`,
-    [id, session.user.id]
-  );
-
-  if (!rows[0]) {
+  const access = await getBoardAccess(pool, id, session.user.id);
+  if (!access) {
     return NextResponse.json(
       { error: "Board not found." },
       { status: 404, headers: NO_STORE }
@@ -58,7 +53,12 @@ export async function GET(
   }
 
   return NextResponse.json(
-    { board: mapBoardRow(rows[0]) },
+    {
+      board: {
+        ...mapBoardRow(access.row),
+        accessRole: access.role,
+      },
+    },
     { headers: NO_STORE }
   );
 }
@@ -120,6 +120,20 @@ export async function PATCH(
     );
   }
 
+  const access = await getBoardAccess(pool, id, session.user.id);
+  if (!access) {
+    return NextResponse.json(
+      { error: "Board not found." },
+      { status: 404, headers: NO_STORE }
+    );
+  }
+  if (access.role === "viewer") {
+    return NextResponse.json(
+      { error: "You have view-only access to this board." },
+      { status: 403, headers: NO_STORE }
+    );
+  }
+
   if (
     typeof body.title === "string" &&
     body.elements === undefined &&
@@ -130,9 +144,9 @@ export async function PATCH(
     const { rows } = await pool.query<BoardDbRow>(
       `update public.boards
        set title = $1, updated_at = now()
-       where id = $2 and owner_id = $3
+       where id = $2
        returning *`,
-      [nextTitle, id, session.user.id]
+      [nextTitle, id]
     );
     if (!rows[0]) {
       return NextResponse.json(
@@ -141,7 +155,7 @@ export async function PATCH(
       );
     }
     return NextResponse.json(
-      { board: mapBoardRow(rows[0]) },
+      { board: { ...mapBoardRow(rows[0]), accessRole: access.role } },
       { headers: NO_STORE }
     );
   }
@@ -170,15 +184,13 @@ export async function PATCH(
          revision = revision + 1,
          updated_at = now()
      where id = $4
-       and owner_id = $5
-       and revision = $6
+       and revision = $5
      returning *`,
     [
       nextTitle,
       JSON.stringify(body.elements),
       JSON.stringify(body.steps),
       id,
-      session.user.id,
       body.expectedRevision,
     ]
   );
@@ -191,9 +203,9 @@ export async function PATCH(
     }>(
       `select id, revision, updated_at
        from public.boards
-       where id = $1 and owner_id = $2
+       where id = $1
        limit 1`,
-      [id, session.user.id]
+      [id]
     );
 
     if (!existing.rows[0]) {

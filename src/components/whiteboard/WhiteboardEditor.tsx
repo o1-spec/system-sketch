@@ -269,6 +269,7 @@ export function WhiteboardEditor({
   const [isSignedIn, setIsSignedIn] = useState(storageMode === "cloud");
   const [authConfigured, setAuthConfigured] = useState(storageMode === "cloud");
   const [cloudRevision, setCloudRevision] = useState<number>(1);
+  const [cloudAccessRole, setCloudAccessRole] = useState<"owner" | "editor" | "viewer">("owner");
   const [publicSlug, setPublicSlug] = useState<string | null>(null);
   const [publishedRevision, setPublishedRevision] = useState<number | null>(null);
   const [cloudSaveStatus, setCloudSaveStatus] = useState<CloudSaveStatus>("saved");
@@ -503,6 +504,7 @@ export function WhiteboardEditor({
         setBoardLoadError(null);
         setCloudRevision(cloud.revision);
         cloudRevisionRef.current = cloud.revision;
+        setCloudAccessRole(cloud.accessRole ?? "owner");
         setPublicSlug(cloud.publicSlug);
         setPublishedRevision(cloud.publishedRevision);
         boardCreatedAtRef.current = cloud.createdAt;
@@ -556,8 +558,72 @@ export function WhiteboardEditor({
     };
   }, [boardId, storageMode, reset, fitRectToView, makeSignature, router]);
 
+  useEffect(() => {
+    if (storageMode !== "cloud" || !isHydrated || boardMissing) return;
+    let active = true;
+
+    const pollCollaboratorUpdates = async () => {
+      if (
+        !active ||
+        document.hidden ||
+        isSavingCloudRef.current ||
+        interactionRef.current.kind !== "none" ||
+        inlineEditId !== null
+      ) {
+        return;
+      }
+
+      const currentSig = makeSignature(
+        boardTitleRef.current.trim() || "Untitled Board",
+        boardRef.current
+      );
+      if (currentSig !== lastSavedSignatureRef.current) return;
+
+      try {
+        const res = await fetch(`/api/boards/${encodeURIComponent(boardId)}`, {
+          cache: "no-store",
+        });
+        if (!res.ok || !active) return;
+        const { board: latest } = (await res.json()) as {
+          board: CloudBoardRecord;
+        };
+        if (!active || latest.revision <= cloudRevisionRef.current) return;
+
+        cloudRevisionRef.current = latest.revision;
+        setCloudRevision(latest.revision);
+        setPublicSlug(latest.publicSlug);
+        setPublishedRevision(latest.publishedRevision);
+        setBoardTitle(latest.title);
+        reset({ elements: latest.elements, steps: latest.steps });
+        lastSavedSignatureRef.current = makeSignature(latest.title, {
+          elements: latest.elements,
+          steps: latest.steps,
+        });
+        setToastMessage("Synced collaborator update");
+      } catch {}
+    };
+
+    const timer = window.setInterval(() => {
+      void pollCollaboratorUpdates();
+    }, 4000);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [
+    boardId,
+    storageMode,
+    isHydrated,
+    boardMissing,
+    inlineEditId,
+    makeSignature,
+    reset,
+  ]);
+
   const flushCloudSave = useCallback(async (): Promise<boolean> => {
     if (storageMode !== "cloud" || !isHydrated || boardMissing) return true;
+    if (cloudAccessRole === "viewer") return true;
     if (conflictInfo) return false;
 
     const currentTitle = boardTitleRef.current.trim() || "Untitled Board";
@@ -643,6 +709,7 @@ export function WhiteboardEditor({
     storageMode,
     isHydrated,
     boardMissing,
+    cloudAccessRole,
     conflictInfo,
     boardId,
     makeSignature,

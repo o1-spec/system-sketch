@@ -30,15 +30,31 @@ export async function GET() {
     );
   }
 
-  const { rows } = await pool.query<BoardDbRow>(
-    `select * from public.boards
-     where owner_id = $1
-     order by updated_at desc`,
+  const { rows } = await pool.query<
+    BoardDbRow & { collab_role?: string | null }
+  >(
+    `select b.*,
+            bc.role as collab_role
+     from public.boards b
+     left join public.board_collaborators bc
+       on bc.board_id = b.id and bc.user_id = $1
+     where b.owner_id = $1 or bc.user_id is not null
+     order by b.updated_at desc`,
     [session.user.id]
   );
 
   return NextResponse.json(
-    { boards: rows.map(mapBoardRow) },
+    {
+      boards: rows.map((r) => ({
+        ...mapBoardRow(r),
+        accessRole:
+          r.owner_id === session.user.id
+            ? ("owner" as const)
+            : r.collab_role === "viewer"
+              ? ("viewer" as const)
+              : ("editor" as const),
+      })),
+    },
     { headers: NO_STORE }
   );
 }

@@ -1,5 +1,15 @@
 import type { GuidedStep, WhiteboardElement } from "@/types/whiteboard";
 
+export type BoardAccessRole = "owner" | "editor" | "viewer";
+
+export interface BoardCollaborator {
+  userId: string;
+  email: string;
+  displayName: string;
+  role: "editor" | "viewer";
+  createdAt: string;
+}
+
 export interface CloudBoardRecord {
   id: string;
   ownerId: string;
@@ -13,6 +23,9 @@ export interface CloudBoardRecord {
   publishedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  accessRole?: BoardAccessRole;
+  collabInviteToken?: string | null;
+  collabInviteRole?: "editor" | "viewer";
 }
 
 export interface PublishedBoardSnapshot {

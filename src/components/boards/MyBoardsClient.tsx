@@ -713,6 +713,12 @@ export function MyBoardsClient() {
                             </Link>
                           )}
 
+                          {board.accessRole && board.accessRole !== "owner" && (
+                            <span className="shrink-0 rounded-xs border border-cobalt/30 bg-cobalt-tint px-1.5 py-0.5 font-mono text-[9.5px] capitalize text-cobalt">
+                              Shared · {board.accessRole}
+                            </span>
+                          )}
+
                           {isPublished && (
                             <span
                               className={`shrink-0 rounded-xs px-1.5 py-0.5 font-mono text-[9.5px] ${
@@ -752,19 +758,21 @@ export function MyBoardsClient() {
                             >
                               Duplicate
                             </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDeleteTarget({
-                                  kind: "cloud",
-                                  id: board.id,
-                                  title: board.title,
-                                })
-                              }
-                              className="cursor-pointer rounded-xs px-1.5 py-0.5 font-mono text-[10.5px] text-ink-muted hover:bg-ink hover:text-sheet"
-                            >
-                              Delete
-                            </button>
+                            {(!board.accessRole || board.accessRole === "owner") && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    kind: "cloud",
+                                    id: board.id,
+                                    title: board.title,
+                                  })
+                                }
+                                className="cursor-pointer rounded-xs px-1.5 py-0.5 font-mono text-[10.5px] text-ink-muted hover:bg-ink hover:text-sheet"
+                              >
+                                Delete
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>
