@@ -18,6 +18,10 @@ import {
   RUBRIC_DIMENSIONS,
   saveCurriculumProgress,
 } from "@/lib/curriculum-engine";
+import {
+  CurriculumTourTooltip,
+  type TourStep,
+} from "@/components/practice/CurriculumTourTooltip";
 import type {
   CurriculumCanvasView,
   CurriculumChallenge,
@@ -69,6 +73,85 @@ function nodeAccent(node: CurriculumNode): { fill: string; stroke: string; badge
   return { fill: "#FCFBF8", stroke: "#1B1A17", badge: "#1B1A17" };
 }
 
+const TOUR_STORAGE_KEY = "ss_curriculum_tour_done_v1";
+const LAYOUT_STORAGE_KEY = "ss_curriculum_layout_v1";
+const LEFT_MIN = 180;
+const LEFT_MAX = 340;
+const LEFT_DEFAULT = 248;
+const RIGHT_MIN = 300;
+const RIGHT_MAX = 560;
+const RIGHT_DEFAULT = 384;
+const CENTER_MIN = 360;
+
+const WORKSPACE_TOUR_STEPS: TourStep[] = [
+  {
+    id: "task",
+    targetSelector: '[data-tour="task"]',
+    placement: "left",
+    title: "1. Start in the Chapter Panel",
+    body: "Read the brief, click Ask to uncover hidden requirements, and submit each chapter to unlock the worked reference answer.",
+  },
+  {
+    id: "canvas",
+    targetSelector: '[data-tour="canvas"]',
+    placement: "bottom",
+    title: "2. Sketch & Connect on My Board",
+    body: "Click + components to place them, drag to arrange, and use Connect to draw arrows. Switch to Reference anytime without losing your edits.",
+  },
+  {
+    id: "traces",
+    targetSelector: '[data-tour="traces"]',
+    placement: "top",
+    title: "3. Play Normal & Failure Traces",
+    body: "Step through how a request flows normally and how the system recovers during an incident, with active nodes highlighted on the canvas.",
+  },
+  {
+    id: "whiteboard",
+    targetSelector: '[data-tour="whiteboard"]',
+    placement: "bottom",
+    title: "4. Graduate to the Whiteboard",
+    body: "Click Whiteboard ↗ anytime to open this diagram and its traces in the full editor for freehand sketching, Guided View, publishing, or collaboration.",
+  },
+];
+
+function clipSegmentToBoxes(
+  from: CurriculumNode,
+  to: CurriculumNode
+): { x1: number; y1: number; x2: number; y2: number; mx: number; my: number } {
+  const cx1 = from.x + from.width / 2;
+  const cy1 = from.y + from.height / 2;
+  const cx2 = to.x + to.width / 2;
+  const cy2 = to.y + to.height / 2;
+  const dx = cx2 - cx1;
+  const dy = cy2 - cy1;
+
+  function boxExit(
+    cx: number,
+    cy: number,
+    hw: number,
+    hh: number,
+    vx: number,
+    vy: number,
+    pad: number
+  ) {
+    const tx = vx !== 0 ? (hw + pad) / Math.abs(vx) : Number.POSITIVE_INFINITY;
+    const ty = vy !== 0 ? (hh + pad) / Math.abs(vy) : Number.POSITIVE_INFINITY;
+    const t = Math.min(tx, ty, 0.45);
+    return { x: cx + vx * t, y: cy + vy * t };
+  }
+
+  const p1 = boxExit(cx1, cy1, from.width / 2, from.height / 2, dx, dy, 2);
+  const p2 = boxExit(cx2, cy2, to.width / 2, to.height / 2, -dx, -dy, 6);
+  return {
+    x1: p1.x,
+    y1: p1.y,
+    x2: p2.x,
+    y2: p2.y,
+    mx: (p1.x + p2.x) / 2,
+    my: (p1.y + p2.y) / 2,
+  };
+}
+
 function formatSeconds(sec: number): string {
   const clamped = Math.max(0, sec);
   const m = Math.floor(clamped / 60);
@@ -103,8 +186,13 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
   const [mockSecondsLeft, setMockSecondsLeft] = useState(45 * 60);
   const [mockRunning, setMockRunning] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [tourStep, setTourStep] = useState<number | null>(null);
+  const [leftWidth, setLeftWidth] = useState(LEFT_DEFAULT);
+  const [rightWidth, setRightWidth] = useState(RIGHT_DEFAULT);
+  const [resizingSide, setResizingSide] = useState<"left" | "right" | null>(null);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const layoutRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{
     nodeId: string;
     offsetX: number;
@@ -116,14 +204,99 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
       const loaded = loadCurriculumProgress(challenge);
       setState(loaded);
       setHydrated(true);
+      try {
+        if (!window.localStorage.getItem(TOUR_STORAGE_KEY)) {
+          setTourStep(0);
+        }
+        const savedLayout = window.localStorage.getItem(LAYOUT_STORAGE_KEY);
+        if (savedLayout) {
+          const parsed = JSON.parse(savedLayout) as {
+            leftWidth?: number;
+            rightWidth?: number;
+          };
+          if (typeof parsed.leftWidth === "number") {
+            setLeftWidth(
+              Math.max(LEFT_MIN, Math.min(LEFT_MAX, parsed.leftWidth))
+            );
+          }
+          if (typeof parsed.rightWidth === "number") {
+            setRightWidth(
+              Math.max(RIGHT_MIN, Math.min(RIGHT_MAX, parsed.rightWidth))
+            );
+          }
+        }
+      } catch {
+        setTourStep(null);
+      }
     });
     return () => window.cancelAnimationFrame(raf);
   }, [challenge]);
+
+  function dismissTour() {
+    setTourStep(null);
+    try {
+      window.localStorage.setItem(TOUR_STORAGE_KEY, "1");
+    } catch {
+      return;
+    }
+  }
 
   useEffect(() => {
     if (!hydrated) return;
     saveCurriculumProgress(state);
   }, [state, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      window.localStorage.setItem(
+        LAYOUT_STORAGE_KEY,
+        JSON.stringify({ leftWidth, rightWidth })
+      );
+    } catch {
+      return;
+    }
+  }, [leftWidth, rightWidth, hydrated]);
+
+  useEffect(() => {
+    if (!resizingSide) return;
+
+    function onPointerMove(e: PointerEvent) {
+      const container = layoutRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      if (resizingSide === "left") {
+        const maxAllowed = Math.min(
+          LEFT_MAX,
+          rect.width - rightWidth - CENTER_MIN - 12
+        );
+        const next = Math.round(
+          Math.max(LEFT_MIN, Math.min(maxAllowed, e.clientX - rect.left))
+        );
+        setLeftWidth(next);
+      } else {
+        const maxAllowed = Math.min(
+          RIGHT_MAX,
+          rect.width - leftWidth - CENTER_MIN - 12
+        );
+        const next = Math.round(
+          Math.max(RIGHT_MIN, Math.min(maxAllowed, rect.right - e.clientX))
+        );
+        setRightWidth(next);
+      }
+    }
+
+    function onPointerUp() {
+      setResizingSide(null);
+    }
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+  }, [resizingSide, leftWidth, rightWidth]);
 
   useEffect(() => {
     if (!toast) return;
@@ -536,6 +709,26 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
 
             <button
               type="button"
+              onClick={() => {
+                if (tourStep !== null) {
+                  dismissTour();
+                } else {
+                  setMobileTab("task");
+                  setTourStep(0);
+                }
+              }}
+              aria-pressed={tourStep !== null}
+              aria-label="How this workspace works"
+              className={`rounded border px-2.5 py-1 font-mono text-[11px] font-medium transition ${
+                tourStep !== null
+                  ? "border-cobalt bg-cobalt-tint text-cobalt"
+                  : "border-rule bg-paper text-ink-muted hover:border-cobalt hover:text-cobalt"
+              }`}
+            >
+              How it works
+            </button>
+            <button
+              type="button"
               onClick={handleExportMarkdown}
               className="rounded border border-rule bg-paper px-2.5 py-1 font-mono text-[11px] text-ink-muted transition hover:border-rule-strong hover:text-ink"
             >
@@ -543,6 +736,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
             </button>
             <button
               type="button"
+              data-tour="whiteboard"
               onClick={() => handleOpenInWhiteboard(boardSource)}
               className="rounded bg-ink px-2.5 py-1 font-mono text-[11px] font-medium text-sheet transition hover:bg-cobalt"
             >
@@ -562,12 +756,23 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
         </div>
       )}
 
-      <div className="flex flex-1 flex-col lg:grid lg:min-h-0 lg:grid-cols-[248px_1fr_384px] lg:overflow-hidden">
+      <div
+        ref={layoutRef}
+        style={
+          {
+            "--left-w": `${leftWidth}px`,
+            "--right-w": `${rightWidth}px`,
+          } as React.CSSProperties
+        }
+        className={`flex flex-1 flex-col lg:grid lg:min-h-0 lg:grid-cols-[var(--left-w)_6px_minmax(360px,1fr)_6px_var(--right-w)] lg:overflow-hidden ${
+          resizingSide ? "select-none cursor-col-resize" : ""
+        }`}
+      >
         <aside
           aria-label="Chapter outline"
           className={`${
             mobileTab === "chapters" ? "flex" : "hidden"
-          } no-scrollbar flex-col border-b border-rule bg-sheet lg:flex lg:h-full lg:min-h-0 lg:overflow-y-auto lg:border-b-0 lg:border-r`}
+          } no-scrollbar flex-col border-b border-rule bg-sheet lg:flex lg:h-full lg:min-h-0 lg:overflow-y-auto lg:border-b-0`}
         >
           <div className="border-b border-rule p-3.5">
             <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.08em] text-ink-subtle">
@@ -689,12 +894,47 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
           </div>
         </aside>
 
+        <div
+          role="separator"
+          tabIndex={0}
+          aria-orientation="vertical"
+          aria-label="Resize left chapter sidebar"
+          aria-valuemin={LEFT_MIN}
+          aria-valuemax={LEFT_MAX}
+          aria-valuenow={leftWidth}
+          title="Drag to resize sidebar (double-click to reset)"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            setResizingSide("left");
+          }}
+          onDoubleClick={() => setLeftWidth(LEFT_DEFAULT)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft") {
+              setLeftWidth((w) => Math.max(LEFT_MIN, w - 16));
+            } else if (e.key === "ArrowRight") {
+              setLeftWidth((w) => Math.min(LEFT_MAX, w + 16));
+            }
+          }}
+          className="group hidden cursor-col-resize items-center justify-center bg-paper transition-colors hover:bg-cobalt-tint lg:flex"
+        >
+          <span
+            className={`h-full w-px transition-colors ${
+              resizingSide === "left"
+                ? "w-[2px] bg-cobalt"
+                : "bg-rule group-hover:w-[2px] group-hover:bg-cobalt/70"
+            }`}
+          />
+        </div>
+
         <main
           className={`${
             mobileTab === "board" ? "flex" : "hidden"
           } flex-col bg-paper lg:flex lg:h-full lg:min-h-0 lg:overflow-hidden`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule bg-sheet px-3 py-2">
+          <div
+            data-tour="canvas"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-rule bg-sheet px-3 py-2"
+          >
             <div className="flex items-center gap-1 rounded border border-rule bg-paper p-0.5">
               <button
                 type="button"
@@ -932,12 +1172,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                 const from = displayedNodes.find((n) => n.id === edge.from);
                 const to = displayedNodes.find((n) => n.id === edge.to);
                 if (!from || !to) return null;
-                const x1 = from.x + from.width / 2;
-                const y1 = from.y + from.height / 2;
-                const x2 = to.x + to.width / 2;
-                const y2 = to.y + to.height / 2;
-                const mx = (x1 + x2) / 2;
-                const my = (y1 + y2) / 2;
+                const seg = clipSegmentToBoxes(from, to);
                 const isTraceEdge =
                   activeTraceStep?.edgeId === edge.id ||
                   (canvasView === "trace" && activeTraceStep?.edgeId === edge.id);
@@ -955,47 +1190,24 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                       ? "url(#curr-arrow-rep)"
                       : "url(#curr-arrow-sync)";
                 return (
-                  <g key={edge.id}>
-                    <line
-                      x1={x1}
-                      y1={y1}
-                      x2={x2}
-                      y2={y2}
-                      stroke={stroke}
-                      strokeWidth={isTraceEdge ? 3.2 : 1.8}
-                      strokeDasharray={
-                        edge.kind === "async"
-                          ? "6 4"
-                          : edge.kind === "replication"
-                            ? "3 3"
-                            : undefined
-                      }
-                      markerEnd={marker}
-                      opacity={isTraceEdge ? 1 : 0.85}
-                    />
-                    <rect
-                      x={mx - Math.min(72, edge.label.length * 3.4 + 8)}
-                      y={my - 10}
-                      width={Math.min(144, edge.label.length * 6.8 + 16)}
-                      height={18}
-                      rx={4}
-                      fill="#FCFBF8"
-                      stroke={isTraceEdge ? "#1B4DFF" : "#DDD6CA"}
-                      strokeWidth={1}
-                    />
-                    <text
-                      x={mx}
-                      y={my + 2}
-                      textAnchor="middle"
-                      fontSize="9.5"
-                      fontFamily="var(--font-mono), monospace"
-                      fill={isTraceEdge ? "#1B4DFF" : "#4B463F"}
-                    >
-                      {edge.label.length > 22
-                        ? `${edge.label.slice(0, 20)}…`
-                        : edge.label}
-                    </text>
-                  </g>
+                  <line
+                    key={edge.id}
+                    x1={seg.x1}
+                    y1={seg.y1}
+                    x2={seg.x2}
+                    y2={seg.y2}
+                    stroke={stroke}
+                    strokeWidth={isTraceEdge ? 3 : 1.75}
+                    strokeDasharray={
+                      edge.kind === "async"
+                        ? "6 4"
+                        : edge.kind === "replication"
+                          ? "3 3"
+                          : undefined
+                    }
+                    markerEnd={marker}
+                    opacity={isTraceEdge ? 1 : 0.85}
+                  />
                 );
               })}
 
@@ -1065,6 +1277,46 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                   </g>
                 );
               })}
+
+              <g className="pointer-events-none">
+                {displayedEdges.map((edge) => {
+                  const from = displayedNodes.find((n) => n.id === edge.from);
+                  const to = displayedNodes.find((n) => n.id === edge.to);
+                  if (!from || !to) return null;
+                  const seg = clipSegmentToBoxes(from, to);
+                  const isTraceEdge = activeTraceStep?.edgeId === edge.id;
+                  const labelText =
+                    edge.label.length > 20
+                      ? `${edge.label.slice(0, 18)}…`
+                      : edge.label;
+                  const pillWidth = Math.min(132, labelText.length * 6 + 14);
+                  return (
+                    <g key={`lbl-${edge.id}`}>
+                      <rect
+                        x={seg.mx - pillWidth / 2}
+                        y={seg.my - 9}
+                        width={pillWidth}
+                        height={17}
+                        rx={4}
+                        fill="#FCFBF8"
+                        fillOpacity={0.96}
+                        stroke={isTraceEdge ? "#1B4DFF" : "#D5CEC2"}
+                        strokeWidth={isTraceEdge ? 1.25 : 0.9}
+                      />
+                      <text
+                        x={seg.mx}
+                        y={seg.my + 2.5}
+                        textAnchor="middle"
+                        fontSize="9"
+                        fontFamily="var(--font-mono), monospace"
+                        fill={isTraceEdge ? "#1B4DFF" : "#3F3A34"}
+                      >
+                        {labelText}
+                      </text>
+                    </g>
+                  );
+                })}
+              </g>
             </svg>
 
             {selectedNode && boardSource === "learner" && (
@@ -1131,6 +1383,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
           </div>
 
           <section
+            data-tour="traces"
             aria-label="Playable traces"
             className="border-t border-rule bg-sheet px-3 py-2.5"
           >
@@ -1245,11 +1498,44 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
           </section>
         </main>
 
+        <div
+          role="separator"
+          tabIndex={0}
+          aria-orientation="vertical"
+          aria-label="Resize center canvas and right task panel"
+          aria-valuemin={RIGHT_MIN}
+          aria-valuemax={RIGHT_MAX}
+          aria-valuenow={rightWidth}
+          title="Drag to resize canvas and task panel (double-click to reset)"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            setResizingSide("right");
+          }}
+          onDoubleClick={() => setRightWidth(RIGHT_DEFAULT)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft") {
+              setRightWidth((w) => Math.min(RIGHT_MAX, w + 16));
+            } else if (e.key === "ArrowRight") {
+              setRightWidth((w) => Math.max(RIGHT_MIN, w - 16));
+            }
+          }}
+          className="group hidden cursor-col-resize items-center justify-center bg-paper transition-colors hover:bg-cobalt-tint lg:flex"
+        >
+          <span
+            className={`h-full w-px transition-colors ${
+              resizingSide === "right"
+                ? "w-[2px] bg-cobalt"
+                : "bg-rule group-hover:w-[2px] group-hover:bg-cobalt/70"
+            }`}
+          />
+        </div>
+
         <section
+          data-tour="task"
           aria-label="Current chapter task and feedback"
           className={`${
             mobileTab === "task" ? "flex" : "hidden"
-          } no-scrollbar flex-col border-t border-rule bg-sheet lg:flex lg:h-full lg:min-h-0 lg:overflow-y-auto lg:border-l lg:border-t-0`}
+          } no-scrollbar flex-col border-t border-rule bg-sheet lg:flex lg:h-full lg:min-h-0 lg:overflow-y-auto lg:border-t-0`}
         >
           <div className="border-b border-rule p-4">
             <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.08em] text-cobalt">
@@ -2158,6 +2444,19 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
           </button>
         ))}
       </nav>
+      <CurriculumTourTooltip
+        steps={WORKSPACE_TOUR_STEPS}
+        activeStepIndex={tourStep}
+        onStepChange={(nextIdx) => {
+          setTourStep(nextIdx);
+          const nextStep = WORKSPACE_TOUR_STEPS[nextIdx];
+          if (nextStep?.id === "task") setMobileTab("task");
+          if (nextStep?.id === "canvas" || nextStep?.id === "traces") {
+            setMobileTab("board");
+          }
+        }}
+        onDismiss={dismissTour}
+      />
     </div>
   );
 }
