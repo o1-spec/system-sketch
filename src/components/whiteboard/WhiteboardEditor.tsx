@@ -64,6 +64,7 @@ import {
   downloadBoardPng,
   downloadBoardSvg,
 } from "@/lib/whiteboard-export";
+import { exportBoardToMermaid } from "@/lib/whiteboard-to-mermaid";
 import {
   alignElements,
   applyElementStyle,
@@ -85,6 +86,11 @@ import {
   readStoredDarkTheme,
   THEME_CHANGE_EVENT,
 } from "@/components/ui/ThemeToggle";
+import {
+  ArchitectureStencilsDialog,
+  buildStencilElement,
+  type ArchitectureStencil,
+} from "./ArchitectureStencilsDialog";
 import { BoardSwitcherSidebar } from "./BoardSwitcherSidebar";
 import { CanvasMinimap } from "./CanvasMinimap";
 import {
@@ -461,6 +467,7 @@ export function WhiteboardEditor({
   const [copiedStyle, setCopiedStyle] = useState<CopiedElementStyle | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [stencilsOpen, setStencilsOpen] = useState(false);
   const [minimapOpen, setMinimapOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState("");
@@ -2867,6 +2874,38 @@ export function WhiteboardEditor({
     return null;
   }, [inlineEditingElement, camera, board.elements, darkCanvas]);
 
+  const handleInsertStencil = useCallback(
+    (stencil: ArchitectureStencil) => {
+      const cam = cameraRef.current;
+      const rect = canvasRef.current?.getBoundingClientRect();
+      const cx = rect ? (rect.width / 2 - cam.x) / cam.zoom : 320;
+      const cy = rect ? (rect.height / 2 - cam.y) / cam.zoom : 200;
+      const el = buildStencilElement(stencil, cx, cy);
+      commit((prev) => ({
+        ...prev,
+        elements: [...prev.elements, el],
+      }));
+      setSelectedIds(new Set([el.id]));
+      setTool("select");
+      setToastMessage(`Inserted ${stencil.name}`);
+    },
+    [commit]
+  );
+
+  const handleCopyAsMermaid = useCallback(async () => {
+    const code = exportBoardToMermaid(boardRef.current.elements);
+    if (!code) {
+      setToastMessage("Add at least one shape before copying as Mermaid");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(code);
+      setToastMessage("Copied Mermaid diagram to clipboard");
+    } catch {
+      setToastMessage("Could not access clipboard");
+    }
+  }, []);
+
   const commandPaletteItems: CommandPaletteItem[] = useMemo(
     () => [
       {
@@ -2958,11 +2997,25 @@ export function WhiteboardEditor({
         onSelect: () => setTool("laser"),
       },
       {
+        id: "insert-stencil",
+        section: "Insert",
+        label: "Insert architecture block",
+        keywords: "stencil redis db queue lb gateway service",
+        onSelect: () => setStencilsOpen(true),
+      },
+      {
         id: "insert-mermaid",
         section: "Insert",
         label: "Insert from Mermaid diagram",
         keywords: "code flowchart diagram",
         onSelect: () => setMermaidOpen(true),
+      },
+      {
+        id: "export-mermaid",
+        section: "Export",
+        label: "Copy board as Mermaid",
+        keywords: "markdown github code flowchart",
+        onSelect: () => void handleCopyAsMermaid(),
       },
       {
         id: "insert-image",
@@ -3049,6 +3102,7 @@ export function WhiteboardEditor({
     ],
     [
       darkCanvas,
+      handleCopyAsMermaid,
       handleFitToContent,
       minimapOpen,
       switcherOpen,
@@ -5078,8 +5132,20 @@ export function WhiteboardEditor({
           <div
             role="menu"
             style={{ top: insertMenuPos.top, right: insertMenuPos.right }}
-            className="fixed z-50 w-44 rounded-md border border-rule-strong bg-sheet p-1 shadow-md"
+            className="fixed z-50 w-48 rounded-md border border-rule-strong bg-sheet p-1 shadow-md"
           >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setInsertMenuPos(null);
+                setStencilsOpen(true);
+              }}
+              className="flex w-full cursor-pointer items-center justify-between rounded-xs px-2.5 py-1.5 text-left text-xs text-ink hover:bg-paper hover:text-cobalt"
+            >
+              <span>Architecture block</span>
+              <span className="font-mono text-[10px] text-ink-subtle">⊞</span>
+            </button>
             <button
               type="button"
               role="menuitem"
@@ -5105,6 +5171,18 @@ export function WhiteboardEditor({
               <span className="font-mono text-[10px] text-ink-subtle">img</span>
             </button>
             <div className="my-1 h-px bg-rule" />
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setInsertMenuPos(null);
+                void handleCopyAsMermaid();
+              }}
+              className="flex w-full cursor-pointer items-center justify-between rounded-xs px-2.5 py-1.5 text-left text-xs text-ink hover:bg-paper hover:text-cobalt"
+            >
+              <span>Copy as Mermaid</span>
+              <span className="font-mono text-[10px] text-ink-subtle">.mmd</span>
+            </button>
             <button
               type="button"
               role="menuitem"
@@ -5171,6 +5249,12 @@ export function WhiteboardEditor({
         steps={board.steps}
         onToast={(msg) => setToastMessage(msg)}
         onClose={() => setShareOpen(false)}
+      />
+
+      <ArchitectureStencilsDialog
+        open={stencilsOpen}
+        onClose={() => setStencilsOpen(false)}
+        onInsertStencil={handleInsertStencil}
       />
 
       <CommandPaletteModal

@@ -3,6 +3,7 @@ import { isSameOriginRequest } from "@/lib/auth/csrf";
 import { hashPassword } from "@/lib/auth/password";
 import { createAuthSession, isAppAuthConfigured } from "@/lib/auth/session";
 import { getPool } from "@/lib/db";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 const NO_STORE = { "Cache-Control": "no-store, max-age=0" };
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -12,6 +13,24 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       { error: "Cross-origin requests are not allowed." },
       { status: 403, headers: NO_STORE }
+    );
+  }
+
+  const rate = checkRateLimit(request, {
+    scope: "auth:register",
+    limit: 6,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "Too many registration attempts. Please try again later." },
+      {
+        status: 429,
+        headers: {
+          ...NO_STORE,
+          "Retry-After": String(rate.retryAfterSeconds),
+        },
+      }
     );
   }
 

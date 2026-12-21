@@ -1,6 +1,51 @@
 # System Sketch
 
-A general-purpose whiteboard with **Guided View** walkthroughs, built with Next.js App Router, TypeScript, Tailwind CSS, Motion for React, PostgreSQL (`pg`), and app-owned JWT authentication (`jose` + `bcryptjs`) stored exclusively in HttpOnly cookies.
+A warm drafting whiteboard with step-by-step **Guided Views**, **Mermaid import/export**, **cloud sync & publishing**, and a **24-challenge System Design Practice curriculum** with interactive simulators.
+
+## Stack
+
+- **Framework:** Next.js 16 (App Router, Turbopack, React 19, TypeScript)
+- **Styling & Motion:** Tailwind CSS v4, Motion for React
+- **Database:** PostgreSQL (`pg`)
+- **Auth:** App-owned JWT authentication (`jose` + `bcryptjs`) stored exclusively in `HttpOnly` cookies with server-side session revocation and CSRF checks
+
+## Key Routes
+
+- `/` — Landing page with interactive Guided View demo
+- `/boards` — My Boards workspace (local + cloud boards, starter templates, `.systemsketch` import/export)
+- `/editor/[boardId]` & `/editor/cloud/[boardId]` — Whiteboard editor (shapes, frames, elbow/curved arrows, sketchy style, laser pointer, image paste, Mermaid round-trip, architecture stencils, minimap, `⌘K` command palette, `⌘F` find, Guided View)
+- `/p/[slug]` & `/view` — Read-only public walkthrough viewer & portable snapshot viewer
+- `/practice` — 24-challenge System Design curriculum + 12 interactive failure/traffic simulators
+- `/systems` — System Design Lab
+- `/auth/sign-in`, `/auth/sign-up`, `/profile` — Account management
+- `/api/health` — Liveness & PostgreSQL connectivity check
+
+## Environment Variables
+
+Create a `.env` (or configure in your hosting provider):
+
+```env
+# PostgreSQL connection string (required for accounts, cloud boards, and publishing)
+DATABASE_URL=postgresql://user:password@host:5432/dbname
+
+# Secret for signing HttpOnly session JWTs (minimum 32 characters)
+AUTH_JWT_SECRET=replace-with-a-random-32-plus-character-secret
+
+# Canonical public URL used for OpenGraph metadata and share links
+NEXT_PUBLIC_SITE_URL=https://your-domain.com
+```
+
+> Guest whiteboard editing, Guided Views, `.systemsketch` export/import, and System Design Practice all work locally even without `DATABASE_URL`.
+
+## Database Migrations
+
+Apply the SQL migrations in order against your PostgreSQL database:
+
+```bash
+psql "$DATABASE_URL" -f supabase/migrations/20261218000001_init_system_sketch.sql
+psql "$DATABASE_URL" -f supabase/migrations/20261219000001_app_owned_auth.sql
+psql "$DATABASE_URL" -f supabase/migrations/20261220000001_board_collaboration.sql
+```
 
 ## Local Development
 
@@ -9,37 +54,19 @@ npm install
 npm run dev
 ```
 
-Guest boards, Guided View authoring, local autosave, browser snapshot links (`/view`), and `.systemsketch` file import/export work out of the box without any external credentials.
-
-## Accounts, Cloud Boards & Publishing Setup
-
-### 1. Environment Variables
-
-Copy `.env.example` to `.env.local` and set:
-
-- `DATABASE_URL` — PostgreSQL connection string (can point to your existing Supabase-hosted PostgreSQL database or any PostgreSQL instance; kept strictly server-side).
-- `AUTH_JWT_SECRET` — server-only signing secret for HS256 session JWTs (minimum 32 random characters, e.g. `openssl rand -base64 32`).
-- `NEXT_PUBLIC_SITE_URL` — optional canonical app origin for same-origin CSRF checks (e.g. `http://localhost:3005` locally or `https://your-domain.com` in production).
-
-### 2. Database Migration
-
-Apply `supabase/migrations/20261219000001_app_owned_auth.sql` against your PostgreSQL database (`psql "$DATABASE_URL" -f supabase/migrations/20261219000001_app_owned_auth.sql` or via your SQL editor).
-
-This creates:
-- `public.app_users` — email, bcrypt password hash, and display name.
-- `public.auth_sessions` — server-side session records supporting explicit sign-out revocation and revoking older sessions on password change.
-- `public.boards` — private author drafts with optimistic concurrency (`revision`), idempotent local import (`source_local_id`), and publication pointers (`public_slug`, `published_revision`).
-- `public.published_boards` — read-only public snapshots served at `/p/[slug]` without authentication.
-
-### 3. Migrating Pre-Existing Supabase Auth Accounts (If Any)
-
-If an existing production database already has users in `auth.users` who own rows in `public.boards`, migrate their `id` and `email` into `public.app_users` before re-pointing the foreign key, and have those users set a new password (Supabase Auth password hashes in `auth.users` are managed separately). On a fresh database, the migration runs directly.
-
-## Scripts
+## Verification & Production Build
 
 ```bash
-npm run dev      # Start development server
-npm run lint     # Run ESLint
-npx tsc --noEmit # Type-check TypeScript
-npm run build    # Production build
+npm test
+npm run lint
+npx tsc --noEmit
+npm run build
+npm run start
 ```
+
+## Pre-Launch Checklist
+
+1. Set `DATABASE_URL`, `AUTH_JWT_SECRET` (32+ random bytes), and `NEXT_PUBLIC_SITE_URL` in production.
+2. Run all three SQL migrations in `supabase/migrations/`.
+3. Verify `GET /api/health` returns `200` with `"database": "connected"` and `"authConfigured": true`.
+4. Smoke-test sign-up, cloud board save, publish, signed-out `/p/[slug]` walkthrough playback, and unpublish on the live URL.
