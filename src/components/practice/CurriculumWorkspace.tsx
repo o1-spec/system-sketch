@@ -4,7 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ALL_CURRICULUM_CHALLENGES } from "@/data/curriculum-index";
-import { createBoard } from "@/lib/boards-storage";
+import {
+  hydrateCurriculumFromLinkedBoard,
+  syncCurriculumToLinkedBoard,
+} from "@/lib/curriculum-board-sync";
+import { runBoardIncidentSimulation } from "@/lib/curriculum-incident-runner";
 import {
   computeRubricTotal,
   createInitialCurriculumState,
@@ -12,7 +16,6 @@ import {
   evaluateIncidentOutcome,
   evaluateScaleEstimate,
   exportCurriculumMarkdown,
-  exportCurriculumToWhiteboard,
   loadCurriculumProgress,
   resetCurriculumProgress,
   RUBRIC_DIMENSIONS,
@@ -27,7 +30,9 @@ import type {
   CurriculumChallenge,
   CurriculumChapterNumber,
   CurriculumEdge,
+  CurriculumLiveIncidentRun,
   CurriculumNode,
+  CurriculumNodeKind,
   CurriculumProgressState,
   RubricDimensionId,
 } from "@/types/curriculum";
@@ -38,7 +43,21 @@ interface CurriculumWorkspaceProps {
 
 type MobileTab = "chapters" | "board" | "task";
 type BoardSource = "learner" | "reference";
-type TraceKind = "normal" | "failure";
+type TraceKind = "normal" | "failure" | "live-incident";
+
+const CUSTOM_COMPONENT_KINDS: {
+  kind: CurriculumNodeKind;
+  label: string;
+  role: string;
+  external?: boolean;
+}[] = [
+  { kind: "service", label: "Service", role: "API / SERVICE" },
+  { kind: "database", label: "Database", role: "PRIMARY DB" },
+  { kind: "cache", label: "Cache", role: "REDIS CACHE" },
+  { kind: "queue", label: "Queue", role: "DURABLE QUEUE" },
+  { kind: "worker", label: "Worker", role: "ASYNC WORKER" },
+  { kind: "external", label: "External", role: "EXTERNAL", external: true },
+];
 
 const LAYER_ORDER: Record<CurriculumNode["layer"], number> = {
   context: 1,
@@ -169,13 +188,32 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
   const [boardSource, setBoardSource] = useState<BoardSource>("learner");
   const [canvasView, setCanvasView] = useState<CurriculumCanvasView>("container");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [editingLabel, setEditingLabel] = useState<{
+    type: "node" | "edge";
+    id: string;
+    value: string;
+  } | null>(null);
   const [connectMode, setConnectMode] = useState(false);
   const [connectKind, setConnectKind] = useState<CurriculumEdge["kind"]>("sync");
   const [connectFromId, setConnectFromId] = useState<string | null>(null);
   const [edgeLabelInput, setEdgeLabelInput] = useState("request");
+  const [handleDrag, setHandleDrag] = useState<{
+    fromId: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
   const [traceKind, setTraceKind] = useState<TraceKind>("normal");
   const [traceStepIndex, setTraceStepIndex] = useState(0);
   const [tracePlaying, setTracePlaying] = useState(false);
+  const [pulseProgress, setPulseProgress] = useState(1);
+  const [liveIncident, setLiveIncident] = useState<CurriculumLiveIncidentRun | null>(null);
+  const [syncStatus, setSyncStatus] = useState<"idle" | "synced" | "error">("idle");
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [wbAnnotations, setWbAnnotations] = useState(0);
+  const [showCustomPalette, setShowCustomPalette] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showAdvancedAnswer, setShowAdvancedAnswer] = useState(false);
@@ -198,11 +236,38 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
     offsetX: number;
     offsetY: number;
   } | null>(null);
+  const panDragRef = useRef<{
+    startX: number;
+    startY: number;
+    origPanX: number;
+    origPanY: number;
+  } | null>(null);
+  const latestStateRef = useRef<CurriculumProgressState>(state);
+
+  useEffect(() => {
+    latestStateRef.current = state;
+  }, [state]);
 
   useEffect(() => {
     const raf = window.requestAnimationFrame(() => {
       const loaded = loadCurriculumProgress(challenge);
-      setState(loaded);
+      const hydratedBoard = hydrateCurriculumFromLinkedBoard(challenge, loaded);
+      if (hydratedBoard.found) {
+        setWbAnnotations(hydratedBoard.annotationCount);
+        setSyncStatus("synced");
+        setState(
+          hydratedBoard.changed
+            ? {
+                ...loaded,
+                learnerNodes: hydratedBoard.nodes,
+                learnerEdges: hydratedBoard.edges,
+                lastSyncedAt: hydratedBoard.boardUpdatedAt ?? loaded.lastSyncedAt,
+              }
+            : loaded
+        );
+      } else {
+        setState(loaded);
+      }
       setHydrated(true);
       try {
         if (!window.localStorage.getItem(TOUR_STORAGE_KEY)) {
@@ -231,6 +296,52 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
     });
     return () => window.cancelAnimationFrame(raf);
   }, [challenge]);
+
+  useEffect(() => {
+    function syncFromWhiteboard() {
+      const curr = latestStateRef.current;
+      if (!curr.linkedBoardId) return;
+      const res = hydrateCurriculumFromLinkedBoard(challenge, curr);
+      if (!res.found) return;
+      setWbAnnotations(res.annotationCount);
+      setSyncStatus("synced");
+      if (res.changed) {
+        setState((prev) => ({
+          ...prev,
+          learnerNodes: res.nodes,
+          learnerEdges: res.edges,
+          lastSyncedAt: res.boardUpdatedAt ?? prev.lastSyncedAt,
+        }));
+        setToast("Updated from linked Whiteboard");
+      }
+    }
+
+    function onVisibility() {
+      if (document.visibilityState === "visible") syncFromWhiteboard();
+    }
+
+    window.addEventListener("focus", syncFromWhiteboard);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", syncFromWhiteboard);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [challenge]);
+
+  useEffect(() => {
+    if (!hydrated || !state.linkedBoardId) return;
+    const timer = window.setTimeout(() => {
+      const res = syncCurriculumToLinkedBoard(challenge, state);
+      if (res.ok) {
+        setSyncStatus("synced");
+        setSyncError(null);
+      } else {
+        setSyncStatus("error");
+        setSyncError(res.error ?? "Sync failed");
+      }
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [challenge, state, hydrated]);
 
   function dismissTour() {
     setTourStep(null);
@@ -304,8 +415,21 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  const activeTrace =
-    traceKind === "normal" ? challenge.normalTrace : challenge.failureTrace;
+  const activeTraceSteps = useMemo(() => {
+    if (traceKind === "live-incident" && liveIncident) {
+      return liveIncident.steps.map((s, idx) => ({
+        nodeId: s.nodeId,
+        edgeId: s.edgeId,
+        title: s.title,
+        detail: s.detail,
+        timing: `step ${idx + 1}`,
+        status: s.status === "recovered" ? ("ok" as const) : s.status,
+      }));
+    }
+    return traceKind === "failure"
+      ? challenge.failureTrace.steps
+      : challenge.normalTrace.steps;
+  }, [traceKind, liveIncident, challenge.failureTrace.steps, challenge.normalTrace.steps]);
 
   useEffect(() => {
     if (!tracePlaying) return;
@@ -315,7 +439,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
     const intervalMs = prefersReduced ? 2600 : 2100;
     const timer = window.setInterval(() => {
       setTraceStepIndex((prev) => {
-        if (prev + 1 >= activeTrace.steps.length) {
+        if (prev + 1 >= activeTraceSteps.length) {
           setTracePlaying(false);
           return prev;
         }
@@ -323,7 +447,29 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
       });
     }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [tracePlaying, activeTrace.steps.length]);
+  }, [tracePlaying, activeTraceSteps.length]);
+
+  useEffect(() => {
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced || !tracePlaying) {
+      const raf = window.requestAnimationFrame(() => setPulseProgress(1));
+      return () => window.cancelAnimationFrame(raf);
+    }
+    let frameId = 0;
+    const startedAt = performance.now();
+    const duration = 950;
+    function tick(now: number) {
+      const t = Math.min(1, (now - startedAt) / duration);
+      setPulseProgress(t);
+      if (t < 1) {
+        frameId = window.requestAnimationFrame(tick);
+      }
+    }
+    frameId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [traceStepIndex, traceKind, tracePlaying]);
 
   useEffect(() => {
     if (state.mode !== "mock" || !mockRunning) return;
@@ -346,7 +492,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
   );
 
   const activeTraceStep =
-    activeTrace.steps[Math.min(traceStepIndex, activeTrace.steps.length - 1)] ??
+    activeTraceSteps[Math.min(traceStepIndex, Math.max(0, activeTraceSteps.length - 1))] ??
     null;
 
   const displayedNodes = useMemo(() => {
@@ -521,13 +667,109 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
     setSelectedNodeId(node.id);
   }
 
+  function addCustomNodeToLearnerBoard(spec: (typeof CUSTOM_COMPONENT_KINDS)[number]) {
+    const idx = state.learnerNodes.length + 1;
+    const newId = `custom-${spec.kind}-${idx}`;
+    const newNode: CurriculumNode = {
+      id: newId,
+      label: `${spec.label} ${idx}`,
+      role: spec.role,
+      kind: spec.kind,
+      owner: "Custom",
+      external: spec.external,
+      layer: "baseline",
+      x: 240 + ((idx * 34) % 360),
+      y: 110 + ((idx * 28) % 210),
+      width: 152,
+      height: 64,
+    };
+    updateState((prev) => ({
+      ...prev,
+      learnerNodes: [...prev.learnerNodes, newNode],
+    }));
+    setBoardSource("learner");
+    setSelectedNodeId(newId);
+    setSelectedEdgeId(null);
+    setEditingLabel({ type: "node", id: newId, value: newNode.label });
+    setToast(`Added custom ${spec.label}`);
+  }
+
+  function commitLabelEdit() {
+    if (!editingLabel) return;
+    const trimmed = editingLabel.value.trim();
+    if (trimmed) {
+      if (editingLabel.type === "node") {
+        updateState((prev) => ({
+          ...prev,
+          learnerNodes: prev.learnerNodes.map((n) =>
+            n.id === editingLabel.id ? { ...n, label: trimmed } : n
+          ),
+        }));
+      } else {
+        updateState((prev) => ({
+          ...prev,
+          learnerEdges: prev.learnerEdges.map((e) =>
+            e.id === editingLabel.id ? { ...e, label: trimmed } : e
+          ),
+        }));
+      }
+    }
+    setEditingLabel(null);
+  }
+
   function toSvgPoint(clientX: number, clientY: number): { x: number; y: number } {
     const svg = svgRef.current;
     if (!svg) return { x: 0, y: 0 };
     const rect = svg.getBoundingClientRect();
-    const x = ((clientX - rect.left) / Math.max(1, rect.width)) * 960;
-    const y = ((clientY - rect.top) / Math.max(1, rect.height)) * 460;
-    return { x, y };
+    const rawX = ((clientX - rect.left) / Math.max(1, rect.width)) * 960;
+    const rawY = ((clientY - rect.top) / Math.max(1, rect.height)) * 460;
+    return {
+      x: (rawX - pan.x) / zoom,
+      y: (rawY - pan.y) / zoom,
+    };
+  }
+
+  function handleFitToView() {
+    if (displayedNodes.length === 0) {
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+      return;
+    }
+    let minX = Number.POSITIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+    for (const n of displayedNodes) {
+      minX = Math.min(minX, n.x);
+      minY = Math.min(minY, n.y);
+      maxX = Math.max(maxX, n.x + n.width);
+      maxY = Math.max(maxY, n.y + n.height);
+    }
+    const pad = 48;
+    const bw = Math.max(120, maxX - minX + pad * 2);
+    const bh = Math.max(100, maxY - minY + pad * 2);
+    const nextZoom = Math.max(0.55, Math.min(1.4, Math.min(960 / bw, 460 / bh)));
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    setZoom(Number(nextZoom.toFixed(2)));
+    setPan({
+      x: Math.round(480 - cx * nextZoom),
+      y: Math.round(230 - cy * nextZoom),
+    });
+  }
+
+  function handleSvgPointerDown(e: React.PointerEvent<SVGSVGElement>) {
+    if (e.target !== e.currentTarget && (e.target as Element).getAttribute("data-canvas-bg") !== "1") {
+      return;
+    }
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+    panDragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      origPanX: pan.x,
+      origPanY: pan.y,
+    };
   }
 
   function handleNodePointerDown(
@@ -535,6 +777,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
     node: CurriculumNode
   ) {
     if (boardSource !== "learner" || connectMode) return;
+    e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     const pt = toSvgPoint(e.clientX, e.clientY);
     dragRef.current = {
@@ -543,24 +786,88 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
       offsetY: pt.y - node.y,
     };
     setSelectedNodeId(node.id);
+    setSelectedEdgeId(null);
+  }
+
+  function handlePortPointerDown(
+    e: React.PointerEvent<SVGCircleElement>,
+    node: CurriculumNode
+  ) {
+    if (boardSource !== "learner") return;
+    e.stopPropagation();
+    const pt = toSvgPoint(e.clientX, e.clientY);
+    setHandleDrag({ fromId: node.id, x: pt.x, y: pt.y });
+    setSelectedNodeId(node.id);
   }
 
   function handleSvgPointerMove(e: React.PointerEvent<SVGSVGElement>) {
+    if (handleDrag && boardSource === "learner") {
+      const pt = toSvgPoint(e.clientX, e.clientY);
+      setHandleDrag((prev) => (prev ? { ...prev, x: pt.x, y: pt.y } : null));
+      return;
+    }
     const drag = dragRef.current;
-    if (!drag || boardSource !== "learner") return;
-    const pt = toSvgPoint(e.clientX, e.clientY);
-    const nx = Math.max(12, Math.min(770, Math.round(pt.x - drag.offsetX)));
-    const ny = Math.max(12, Math.min(370, Math.round(pt.y - drag.offsetY)));
-    updateState((prev) => ({
-      ...prev,
-      learnerNodes: prev.learnerNodes.map((n) =>
-        n.id === drag.nodeId ? { ...n, x: nx, y: ny } : n
-      ),
-    }));
+    if (drag && boardSource === "learner") {
+      const pt = toSvgPoint(e.clientX, e.clientY);
+      const nx = Math.max(-200, Math.min(1100, Math.round(pt.x - drag.offsetX)));
+      const ny = Math.max(-120, Math.min(600, Math.round(pt.y - drag.offsetY)));
+      updateState((prev) => ({
+        ...prev,
+        learnerNodes: prev.learnerNodes.map((n) =>
+          n.id === drag.nodeId ? { ...n, x: nx, y: ny } : n
+        ),
+      }));
+      return;
+    }
+    const pDrag = panDragRef.current;
+    if (pDrag) {
+      const svg = svgRef.current;
+      if (!svg) return;
+      const rect = svg.getBoundingClientRect();
+      const dx = ((e.clientX - pDrag.startX) / Math.max(1, rect.width)) * 960;
+      const dy = ((e.clientY - pDrag.startY) / Math.max(1, rect.height)) * 460;
+      setPan({
+        x: Math.round(pDrag.origPanX + dx),
+        y: Math.round(pDrag.origPanY + dy),
+      });
+    }
   }
 
-  function handleSvgPointerUp() {
+  function handleSvgPointerUp(e: React.PointerEvent<SVGSVGElement>) {
+    if (handleDrag && boardSource === "learner") {
+      const pt = toSvgPoint(e.clientX, e.clientY);
+      const target = state.learnerNodes.find(
+        (n) =>
+          n.id !== handleDrag.fromId &&
+          pt.x >= n.x - 10 &&
+          pt.x <= n.x + n.width + 10 &&
+          pt.y >= n.y - 10 &&
+          pt.y <= n.y + n.height + 10
+      );
+      if (target) {
+        const label = edgeLabelInput.trim() || "call";
+        const newId = `le-${handleDrag.fromId}-${target.id}-${state.learnerEdges.length + 1}`;
+        updateState((prev) => ({
+          ...prev,
+          learnerEdges: [
+            ...prev.learnerEdges,
+            {
+              id: newId,
+              from: handleDrag.fromId,
+              to: target.id,
+              label,
+              kind: connectKind,
+              layer: "baseline",
+            },
+          ],
+        }));
+        setSelectedEdgeId(newId);
+        setToast(`Connected to ${target.label}`);
+      }
+      setHandleDrag(null);
+    }
     dragRef.current = null;
+    panDragRef.current = null;
   }
 
   function handleExportMarkdown() {
@@ -575,14 +882,56 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
     setToast("Exported Markdown design package");
   }
 
-  function handleOpenInWhiteboard(source: "learner" | "reference") {
-    const payload = exportCurriculumToWhiteboard(challenge, state, source);
-    const created = createBoard({
-      title: payload.title,
-      elements: payload.elements,
-      steps: payload.steps,
-    });
-    router.push(`/editor/${created.id}`);
+  function handleOpenInWhiteboard() {
+    const res = syncCurriculumToLinkedBoard(challenge, state);
+    if (!res.ok || !res.boardId) {
+      setSyncStatus("error");
+      setSyncError(res.error ?? "Failed to sync with Whiteboard.");
+      setToast("Could not open linked Whiteboard — retry sync");
+      return;
+    }
+    const nextState: CurriculumProgressState = {
+      ...state,
+      linkedBoardId: res.boardId,
+      lastSyncedAt: res.syncedAt,
+    };
+    setState(nextState);
+    saveCurriculumProgress(nextState);
+    setSyncStatus("synced");
+    setSyncError(null);
+    router.push(`/editor/${res.boardId}`);
+  }
+
+  function handleRetrySync() {
+    const res = syncCurriculumToLinkedBoard(challenge, state);
+    if (res.ok && res.boardId) {
+      updateState((prev) => ({
+        ...prev,
+        linkedBoardId: res.boardId,
+        lastSyncedAt: res.syncedAt,
+      }));
+      setSyncStatus("synced");
+      setSyncError(null);
+      setToast("Synced with Whiteboard");
+    } else {
+      setSyncStatus("error");
+      setSyncError(res.error ?? "Sync failed");
+    }
+  }
+
+  function handleRunLiveIncident() {
+    const run = runBoardIncidentSimulation(challenge, state);
+    setLiveIncident(run);
+    setBoardSource("learner");
+    setTraceKind("live-incident");
+    setTraceStepIndex(0);
+    setTracePlaying(true);
+    setMobileTab("board");
+    setToast(
+      run.outcome === "passed"
+        ? "Incident passed on My Board"
+        : "Incident reproduced on My Board — inspect highlighted step"
+    );
   }
 
   function handleRunOutcomeCheck() {
@@ -599,6 +948,52 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
     () => displayedNodes.find((n) => n.id === selectedNodeId) ?? null,
     [displayedNodes, selectedNodeId]
   );
+
+  const selectedEdge = useMemo(
+    () => displayedEdges.find((e) => e.id === selectedEdgeId) ?? null,
+    [displayedEdges, selectedEdgeId]
+  );
+
+  const missingConnectionNotice = useMemo(() => {
+    if (boardSource !== "learner" || !activeTraceStep || traceKind === "live-incident") {
+      return null;
+    }
+    const hasNode = state.learnerNodes.some((n) => n.id === activeTraceStep.nodeId);
+    const refEdge = activeTraceStep.edgeId
+      ? challenge.referenceEdges.find((e) => e.id === activeTraceStep.edgeId)
+      : undefined;
+    if (refEdge) {
+      const hasEdge = state.learnerEdges.some(
+        (e) =>
+          e.id === refEdge.id ||
+          (e.from === refEdge.from && e.to === refEdge.to)
+      );
+      if (!hasEdge) {
+        const fromLabel =
+          challenge.referenceNodes.find((n) => n.id === refEdge.from)?.label ??
+          refEdge.from;
+        const toLabel =
+          challenge.referenceNodes.find((n) => n.id === refEdge.to)?.label ??
+          refEdge.to;
+        return `Missing connection on My Board: ${fromLabel} → ${toLabel} (${refEdge.label})`;
+      }
+    }
+    if (!hasNode) {
+      const nodeLabel =
+        challenge.referenceNodes.find((n) => n.id === activeTraceStep.nodeId)
+          ?.label ?? activeTraceStep.nodeId;
+      return `Missing component on My Board: ${nodeLabel}`;
+    }
+    return null;
+  }, [
+    boardSource,
+    activeTraceStep,
+    traceKind,
+    state.learnerNodes,
+    state.learnerEdges,
+    challenge.referenceEdges,
+    challenge.referenceNodes,
+  ]);
 
   const groupedChallenges = useMemo(() => {
     return {
@@ -737,7 +1132,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
             <button
               type="button"
               data-tour="whiteboard"
-              onClick={() => handleOpenInWhiteboard(boardSource)}
+              onClick={handleOpenInWhiteboard}
               className="rounded bg-ink px-2.5 py-1 font-mono text-[11px] font-medium text-sheet transition hover:bg-cobalt"
             >
               Whiteboard ↗
@@ -960,6 +1355,23 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
               </button>
             </div>
 
+            {syncStatus === "synced" && state.linkedBoardId && (
+              <span className="hidden items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-[10px] text-emerald-800 xl:inline-flex">
+                <span>● Synced with Whiteboard</span>
+                {wbAnnotations > 0 && <span>· {wbAnnotations} notes</span>}
+              </span>
+            )}
+            {syncStatus === "error" && (
+              <button
+                type="button"
+                onClick={handleRetrySync}
+                title={syncError ?? "Retry Whiteboard sync"}
+                className="rounded border border-red-200 bg-red-50 px-2 py-0.5 font-mono text-[10px] text-red-700 hover:bg-red-100"
+              >
+                Sync failed · Retry
+              </button>
+            )}
+
             <div className="flex flex-wrap items-center gap-1">
               {(
                 [
@@ -1046,9 +1458,34 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                 </>
               )}
 
+              <button
+                type="button"
+                onClick={() => setShowCustomPalette((v) => !v)}
+                className={`rounded border px-2 py-0.5 font-mono text-[10.5px] font-medium ${
+                  showCustomPalette
+                    ? "border-cobalt bg-cobalt-tint text-cobalt"
+                    : "border-rule bg-sheet text-ink-muted hover:text-ink"
+                }`}
+              >
+                + Custom
+              </button>
+
               <span className="mx-1 hidden h-3.5 w-px bg-rule sm:inline-block" />
 
-              {availablePaletteNodes.length > 0 ? (
+              {showCustomPalette ? (
+                <div className="flex flex-wrap items-center gap-1">
+                  {CUSTOM_COMPONENT_KINDS.map((spec) => (
+                    <button
+                      key={spec.kind}
+                      type="button"
+                      onClick={() => addCustomNodeToLearnerBoard(spec)}
+                      className="rounded border border-cobalt/30 bg-cobalt-tint/60 px-2 py-0.5 font-mono text-[10.5px] text-cobalt transition hover:bg-cobalt hover:text-white"
+                    >
+                      + {spec.label}
+                    </button>
+                  ))}
+                </div>
+              ) : availablePaletteNodes.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-1">
                   <span className="font-mono text-[10px] text-ink-subtle">
                     Add:
@@ -1066,23 +1503,25 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                 </div>
               ) : (
                 <span className="font-mono text-[10.5px] text-emerald-700">
-                  All reference components placed on My Board
+                  All suggested components placed · click + Custom to add more
                 </span>
               )}
             </div>
           )}
 
           <div className="no-scrollbar relative flex-1 overflow-auto p-2 sm:p-3">
-            <svg
-              ref={svgRef}
-              viewBox="0 0 960 460"
-              onPointerMove={handleSvgPointerMove}
-              onPointerUp={handleSvgPointerUp}
-              onPointerLeave={handleSvgPointerUp}
-              className="h-full min-h-[300px] w-full select-none rounded-lg border border-rule bg-sheet shadow-xs"
-              role="img"
-              aria-label={`${challenge.title} ${boardSource === "learner" ? "learner" : "reference"} architecture diagram`}
-            >
+            <div className="relative h-full min-h-[300px] w-full">
+              <svg
+                ref={svgRef}
+                viewBox="0 0 960 460"
+                onPointerDown={handleSvgPointerDown}
+                onPointerMove={handleSvgPointerMove}
+                onPointerUp={handleSvgPointerUp}
+                onPointerLeave={handleSvgPointerUp}
+                className="h-full min-h-[300px] w-full select-none rounded-lg border border-rule bg-sheet shadow-xs"
+                role="img"
+                aria-label={`${challenge.title} ${boardSource === "learner" ? "learner" : "reference"} architecture diagram`}
+              >
               <defs>
                 <pattern
                   id="curr-draft-grid"
@@ -1132,7 +1571,14 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                 </marker>
               </defs>
 
-              <rect width="960" height="460" fill="url(#curr-draft-grid)" />
+              <rect
+                data-canvas-bg="1"
+                width="960"
+                height="460"
+                fill="url(#curr-draft-grid)"
+              />
+
+              <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
 
               {displayedBoundaries.map((b) => (
                 <g key={b.id}>
@@ -1215,12 +1661,27 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                 const colors = nodeAccent(node);
                 const isSelected = selectedNodeId === node.id;
                 const isConnectSource = connectFromId === node.id;
-                const isTraceNode = activeTraceStep?.nodeId === node.id;
+                const isTraceNode =
+                  activeTraceStep?.nodeId === node.id &&
+                  (!tracePlaying || pulseProgress >= 0.72);
+                const isIncidentError =
+                  traceKind === "live-incident" &&
+                  liveIncident?.affectedNodeId === node.id &&
+                  liveIncident.outcome !== "passed";
                 return (
                   <g
                     key={node.id}
                     transform={`translate(${node.x}, ${node.y})`}
                     onClick={() => handleNodeClick(node)}
+                    onDoubleClick={(e) => {
+                      if (boardSource !== "learner") return;
+                      e.stopPropagation();
+                      setEditingLabel({
+                        type: "node",
+                        id: node.id,
+                        value: node.label,
+                      });
+                    }}
                     onPointerDown={(e) => handleNodePointerDown(e, node)}
                     style={{
                       cursor:
@@ -1235,14 +1696,24 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                       width={node.width}
                       height={node.height}
                       rx={node.kind === "actor" || node.kind === "client" ? 18 : 8}
-                      fill={isTraceNode ? "#EEF3FF" : colors.fill}
+                      fill={
+                        isIncidentError
+                          ? "#FEF2F2"
+                          : isTraceNode
+                            ? "#EEF3FF"
+                            : colors.fill
+                      }
                       stroke={
-                        isTraceNode || isSelected || isConnectSource
-                          ? "#1B4DFF"
-                          : colors.stroke
+                        isIncidentError
+                          ? "#DC2626"
+                          : isTraceNode || isSelected || isConnectSource
+                            ? "#1B4DFF"
+                            : colors.stroke
                       }
                       strokeWidth={
-                        isTraceNode || isSelected || isConnectSource ? 2.5 : 1.4
+                        isIncidentError || isTraceNode || isSelected || isConnectSource
+                          ? 2.5
+                          : 1.4
                       }
                       strokeDasharray={node.external ? "5 3" : undefined}
                     />
@@ -1251,7 +1722,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                       y={18}
                       fontSize="9"
                       fontFamily="var(--font-mono), monospace"
-                      fill={colors.badge}
+                      fill={isIncidentError ? "#DC2626" : colors.badge}
                     >
                       {node.role.toUpperCase()}
                     </text>
@@ -1274,34 +1745,147 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                       {node.idempotencyEnabled ? "✓ idempotent · " : ""}
                       {node.owner}
                     </text>
+                    {boardSource === "learner" && (
+                      <>
+                        {(
+                          [
+                            [node.width, node.height / 2],
+                            [0, node.height / 2],
+                            [node.width / 2, 0],
+                            [node.width / 2, node.height],
+                          ] as const
+                        ).map(([px, py], idx) => (
+                          <circle
+                            key={idx}
+                            cx={px}
+                            cy={py}
+                            r={isSelected ? 4.5 : 3.5}
+                            fill="#FCFBF8"
+                            stroke="#1B4DFF"
+                            strokeWidth={1.5}
+                            opacity={isSelected ? 1 : 0.45}
+                            style={{ cursor: "crosshair" }}
+                            onPointerDown={(e) => handlePortPointerDown(e, node)}
+                          />
+                        ))}
+                      </>
+                    )}
                   </g>
                 );
               })}
 
-              <g className="pointer-events-none">
+              {handleDrag && (() => {
+                const src = displayedNodes.find((n) => n.id === handleDrag.fromId);
+                if (!src) return null;
+                return (
+                  <line
+                    x1={src.x + src.width / 2}
+                    y1={src.y + src.height / 2}
+                    x2={handleDrag.x}
+                    y2={handleDrag.y}
+                    stroke="#1B4DFF"
+                    strokeWidth={2}
+                    strokeDasharray="5 4"
+                    className="pointer-events-none"
+                  />
+                );
+              })()}
+
+              {activeTraceStep?.edgeId &&
+                tracePlaying &&
+                pulseProgress < 1 &&
+                (() => {
+                  const edge = displayedEdges.find(
+                    (e) => e.id === activeTraceStep.edgeId
+                  );
+                  if (!edge) return null;
+                  const from = displayedNodes.find((n) => n.id === edge.from);
+                  const to = displayedNodes.find((n) => n.id === edge.to);
+                  if (!from || !to) return null;
+                  const seg = clipSegmentToBoxes(from, to);
+                  const px = seg.x1 + (seg.x2 - seg.x1) * pulseProgress;
+                  const py = seg.y1 + (seg.y2 - seg.y1) * pulseProgress;
+                  const pulseColor =
+                    activeTraceStep.status === "error"
+                      ? "#DC2626"
+                      : activeTraceStep.status === "slow"
+                        ? "#D97706"
+                        : "#1B4DFF";
+                  return (
+                    <g className="pointer-events-none">
+                      <circle
+                        cx={px}
+                        cy={py}
+                        r={10}
+                        fill={pulseColor}
+                        fillOpacity={0.2}
+                      />
+                      <circle
+                        cx={px}
+                        cy={py}
+                        r={4.5}
+                        fill={pulseColor}
+                        stroke="#FCFBF8"
+                        strokeWidth={1.5}
+                      />
+                    </g>
+                  );
+                })()}
+
+              <g>
                 {displayedEdges.map((edge) => {
                   const from = displayedNodes.find((n) => n.id === edge.from);
                   const to = displayedNodes.find((n) => n.id === edge.to);
                   if (!from || !to) return null;
                   const seg = clipSegmentToBoxes(from, to);
                   const isTraceEdge = activeTraceStep?.edgeId === edge.id;
+                  const isSelectedEdge = selectedEdgeId === edge.id;
+                  const isStalled =
+                    traceKind === "live-incident" &&
+                    liveIncident?.stalledEdgeId === edge.id;
                   const labelText =
                     edge.label.length > 20
                       ? `${edge.label.slice(0, 18)}…`
                       : edge.label;
                   const pillWidth = Math.min(132, labelText.length * 6 + 14);
                   return (
-                    <g key={`lbl-${edge.id}`}>
+                    <g
+                      key={`lbl-${edge.id}`}
+                      style={{
+                        cursor: boardSource === "learner" ? "pointer" : "default",
+                      }}
+                      onClick={(e) => {
+                        if (boardSource !== "learner") return;
+                        e.stopPropagation();
+                        setSelectedEdgeId(edge.id);
+                        setSelectedNodeId(null);
+                      }}
+                      onDoubleClick={(e) => {
+                        if (boardSource !== "learner") return;
+                        e.stopPropagation();
+                        setEditingLabel({
+                          type: "edge",
+                          id: edge.id,
+                          value: edge.label,
+                        });
+                      }}
+                    >
                       <rect
                         x={seg.mx - pillWidth / 2}
                         y={seg.my - 9}
                         width={pillWidth}
                         height={17}
                         rx={4}
-                        fill="#FCFBF8"
+                        fill={isStalled ? "#FEF2F2" : "#FCFBF8"}
                         fillOpacity={0.96}
-                        stroke={isTraceEdge ? "#1B4DFF" : "#D5CEC2"}
-                        strokeWidth={isTraceEdge ? 1.25 : 0.9}
+                        stroke={
+                          isStalled
+                            ? "#DC2626"
+                            : isTraceEdge || isSelectedEdge
+                              ? "#1B4DFF"
+                              : "#D5CEC2"
+                        }
+                        strokeWidth={isStalled || isTraceEdge || isSelectedEdge ? 1.4 : 0.9}
                       />
                       <text
                         x={seg.mx}
@@ -1309,7 +1893,13 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                         textAnchor="middle"
                         fontSize="9"
                         fontFamily="var(--font-mono), monospace"
-                        fill={isTraceEdge ? "#1B4DFF" : "#3F3A34"}
+                        fill={
+                          isStalled
+                            ? "#DC2626"
+                            : isTraceEdge || isSelectedEdge
+                              ? "#1B4DFF"
+                              : "#3F3A34"
+                        }
                       >
                         {labelText}
                       </text>
@@ -1317,9 +1907,86 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                   );
                 })}
               </g>
+              </g>
             </svg>
 
-            {selectedNode && boardSource === "learner" && (
+              <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1 rounded-md border border-rule bg-sheet/95 px-1.5 py-1 font-mono text-[10.5px] shadow-xs backdrop-blur">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setZoom((z) => Math.max(0.55, Number((z - 0.15).toFixed(2))))
+                  }
+                  aria-label="Zoom out"
+                  className="rounded px-1.5 py-0.5 text-ink-muted hover:bg-paper hover:text-ink"
+                >
+                  −
+                </button>
+                <span className="min-w-[38px] text-center text-ink-subtle">
+                  {Math.round(zoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setZoom((z) => Math.min(1.8, Number((z + 0.15).toFixed(2))))
+                  }
+                  aria-label="Zoom in"
+                  className="rounded px-1.5 py-0.5 text-ink-muted hover:bg-paper hover:text-ink"
+                >
+                  +
+                </button>
+                <span className="h-3 w-px bg-rule" />
+                <button
+                  type="button"
+                  onClick={handleFitToView}
+                  className="rounded px-1.5 py-0.5 text-ink-muted hover:bg-paper hover:text-cobalt"
+                >
+                  Fit
+                </button>
+              </div>
+            </div>
+
+            {editingLabel && boardSource === "learner" && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  commitLabelEdit();
+                }}
+                className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-cobalt bg-cobalt-tint/40 px-3 py-2 text-xs"
+              >
+                <span className="font-mono text-[10px] uppercase text-cobalt">
+                  Edit {editingLabel.type} label
+                </span>
+                <input
+                  type="text"
+                  autoFocus
+                  value={editingLabel.value}
+                  onChange={(e) =>
+                    setEditingLabel((prev) =>
+                      prev ? { ...prev, value: e.target.value } : null
+                    )
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setEditingLabel(null);
+                  }}
+                  className="min-w-[160px] flex-1 rounded border border-cobalt/40 bg-sheet px-2 py-1 text-xs focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="rounded bg-cobalt px-2.5 py-1 font-mono text-[10.5px] text-white"
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingLabel(null)}
+                  className="font-mono text-[10.5px] text-ink-muted"
+                >
+                  Cancel
+                </button>
+              </form>
+            )}
+
+            {selectedNode && boardSource === "learner" && !editingLabel && (
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-rule bg-sheet px-3 py-2 text-xs">
                 <div>
                   <span className="font-semibold text-ink">
@@ -1330,6 +1997,19 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingLabel({
+                        type: "node",
+                        id: selectedNode.id,
+                        value: selectedNode.label,
+                      })
+                    }
+                    className="rounded border border-rule bg-paper px-2 py-0.5 font-mono text-[10.5px] text-ink-muted hover:border-cobalt hover:text-cobalt"
+                  >
+                    Edit label
+                  </button>
                   <button
                     type="button"
                     onClick={() => toggleNodeIdempotency(selectedNode.id)}
@@ -1350,6 +2030,39 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                       Remove
                     </button>
                   )}
+                </div>
+              </div>
+            )}
+
+            {selectedEdge && boardSource === "learner" && !editingLabel && (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-rule bg-sheet px-3 py-2 text-xs">
+                <span className="font-mono text-[11px] text-ink">
+                  Arrow: <strong>{selectedEdge.label}</strong> ({selectedEdge.kind})
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingLabel({
+                        type: "edge",
+                        id: selectedEdge.id,
+                        value: selectedEdge.label,
+                      })
+                    }
+                    className="rounded border border-rule bg-paper px-2 py-0.5 font-mono text-[10.5px] text-ink-muted hover:border-cobalt hover:text-cobalt"
+                  >
+                    Edit label
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      removeEdgeFromLearnerBoard(selectedEdge.id);
+                      setSelectedEdgeId(null);
+                    }}
+                    className="rounded border border-red-200 bg-red-50 px-2 py-0.5 font-mono text-[10.5px] text-red-700"
+                  >
+                    Remove
+                  </button>
                 </div>
               </div>
             )}
@@ -1388,7 +2101,10 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
             className="border-t border-rule bg-sheet px-3 py-2.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="rounded bg-paper px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-ink-subtle border border-rule">
+                  {boardSource === "learner" ? "My Board" : "Reference"}
+                </span>
                 <button
                   type="button"
                   onClick={() => {
@@ -1420,9 +2136,30 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                 >
                   Failure & Recovery
                 </button>
+                <button
+                  type="button"
+                  onClick={handleRunLiveIncident}
+                  className={`rounded border px-2 py-0.5 font-mono text-[10.5px] ${
+                    traceKind === "live-incident"
+                      ? "border-red-400 bg-red-50 font-semibold text-red-800"
+                      : "border-rule bg-paper text-ink-muted hover:border-red-300 hover:text-red-700"
+                  }`}
+                >
+                  {liveIncident ? "Rerun Incident" : "Test My Board"}
+                </button>
               </div>
 
               <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTraceStepIndex(0);
+                    setTracePlaying(true);
+                  }}
+                  className="rounded border border-rule bg-paper px-2 py-0.5 font-mono text-[10.5px] text-ink-muted hover:text-ink"
+                >
+                  Restart
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -1437,7 +2174,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                 <button
                   type="button"
                   onClick={() => {
-                    if (traceStepIndex + 1 >= activeTrace.steps.length) {
+                    if (traceStepIndex + 1 >= activeTraceSteps.length) {
                       setTraceStepIndex(0);
                     }
                     setTracePlaying((p) => !p);
@@ -1451,19 +2188,45 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                   onClick={() => {
                     setTracePlaying(false);
                     setTraceStepIndex((i) =>
-                      Math.min(activeTrace.steps.length - 1, i + 1)
+                      Math.min(activeTraceSteps.length - 1, i + 1)
                     );
                   }}
-                  disabled={traceStepIndex + 1 >= activeTrace.steps.length}
+                  disabled={traceStepIndex + 1 >= activeTraceSteps.length}
                   className="rounded border border-rule bg-paper px-2 py-0.5 font-mono text-[10.5px] disabled:opacity-40"
                 >
                   Next
                 </button>
                 <span className="font-mono text-[10.5px] text-ink-subtle">
-                  {traceStepIndex + 1}/{activeTrace.steps.length}
+                  {activeTraceSteps.length > 0 ? traceStepIndex + 1 : 0}/{activeTraceSteps.length}
                 </span>
               </div>
             </div>
+
+            {missingConnectionNotice && (
+              <div className="mt-2 rounded border border-amber-300 bg-amber-50 px-2.5 py-1.5 font-mono text-[10.5px] text-amber-900">
+                {missingConnectionNotice}
+              </div>
+            )}
+
+            {traceKind === "live-incident" && liveIncident && (
+              <div
+                className={`mt-2 rounded border px-2.5 py-2 text-xs ${
+                  liveIncident.outcome === "passed"
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-950"
+                    : "border-red-300 bg-red-50 text-red-950"
+                }`}
+              >
+                <div className="font-mono text-[10px] font-semibold uppercase">
+                  {liveIncident.incidentLabel} · {liveIncident.outcome}
+                </div>
+                <p className="mt-0.5 text-xs">{liveIncident.plainSummary}</p>
+                {liveIncident.unsupportedNotes.length > 0 && (
+                  <p className="mt-1 font-mono text-[10px] text-ink-muted">
+                    Not participating: {liveIncident.unsupportedNotes.join(" ")}
+                  </p>
+                )}
+              </div>
+            )}
 
             {activeTraceStep && (
               <div className="mt-2 rounded border border-rule bg-paper px-2.5 py-2">
@@ -1986,6 +2749,14 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                     className="mt-1 w-full rounded border border-rule bg-paper p-2 text-xs focus:border-cobalt focus:outline-none"
                   />
                 </label>
+
+                <button
+                  type="button"
+                  onClick={handleRunLiveIncident}
+                  className="w-full rounded border border-cobalt bg-cobalt-tint px-3 py-2 font-mono text-xs font-medium text-cobalt transition hover:bg-cobalt hover:text-white"
+                >
+                  {liveIncident ? "Rerun incident on My Board" : "Run incident on My Board"}
+                </button>
               </div>
             )}
 
@@ -2075,13 +2846,22 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                   />
                 </label>
 
-                <button
-                  type="button"
-                  onClick={handleRunOutcomeCheck}
-                  className="w-full rounded bg-cobalt px-3 py-2 font-mono text-xs font-medium text-white transition hover:bg-ink"
-                >
-                  Run incident outcome check
-                </button>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={handleRunLiveIncident}
+                    className="rounded border border-cobalt bg-cobalt-tint px-3 py-2 font-mono text-xs font-medium text-cobalt transition hover:bg-cobalt hover:text-white"
+                  >
+                    {liveIncident ? "Rerun live incident" : "Play failure on My Board"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRunOutcomeCheck}
+                    className="rounded bg-cobalt px-3 py-2 font-mono text-xs font-medium text-white transition hover:bg-ink"
+                  >
+                    Run rubric check
+                  </button>
+                </div>
 
                 {state.outcomeCheck && (
                   <div

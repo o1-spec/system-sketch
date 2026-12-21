@@ -55,6 +55,8 @@ export function createInitialCurriculumState(
 ): CurriculumProgressState {
   return {
     challengeId: challenge.id,
+    linkedBoardId: null,
+    lastSyncedAt: null,
     mode: "guided",
     currentChapter: 1,
     completedChapters: [],

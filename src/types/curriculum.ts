@@ -187,8 +187,30 @@ export interface CurriculumOutcomeCheck {
   summary: string;
 }
 
+export interface CurriculumLiveIncidentStep {
+  nodeId: string;
+  edgeId?: string;
+  title: string;
+  detail: string;
+  status: "ok" | "slow" | "error" | "recovered";
+}
+
+export interface CurriculumLiveIncidentRun {
+  incidentKey: "viral-cache-miss" | "duplicate-webhook" | "hot-partition" | "generic";
+  incidentLabel: string;
+  ranAt: string;
+  outcome: "passed" | "failed" | "partial";
+  affectedNodeId: string | null;
+  stalledEdgeId: string | null;
+  plainSummary: string;
+  unsupportedNotes: string[];
+  steps: CurriculumLiveIncidentStep[];
+}
+
 export interface CurriculumProgressState {
   challengeId: string;
+  linkedBoardId?: string | null;
+  lastSyncedAt?: string | null;
   mode: CurriculumPracticeMode;
   currentChapter: CurriculumChapterNumber;
   completedChapters: CurriculumChapterNumber[];

@@ -20,7 +20,7 @@ fs.writeFileSync(
       module: "CommonJS",
       moduleResolution: "Node",
       esModuleInterop: true,
-      strict: false,
+      strict: true,
       skipLibCheck: true,
       baseUrl: root,
       typeRoots: [path.join(root, "node_modules/@types")],
@@ -33,6 +33,10 @@ fs.writeFileSync(
       path.join(root, "src/types/whiteboard.ts"),
       path.join(root, "src/data/curriculum-*.ts"),
       path.join(root, "src/data/practice-exercises*.ts"),
+      path.join(root, "src/lib/whiteboard-geometry.ts"),
+      path.join(root, "src/lib/boards-storage.ts"),
+      path.join(root, "src/lib/curriculum-board-sync.ts"),
+      path.join(root, "src/lib/curriculum-incident-runner.ts"),
       path.join(root, "src/lib/curriculum-engine.ts"),
       path.join(root, "src/lib/practice-simulator*.ts"),
     ],
@@ -63,6 +67,16 @@ const {
   exportCurriculumMarkdown,
   exportCurriculumToWhiteboard,
 } = require(path.join(outDir, "lib/curriculum-engine.js"));
+const {
+  hydrateCurriculumFromLinkedBoard,
+  syncCurriculumToLinkedBoard,
+} = require(path.join(outDir, "lib/curriculum-board-sync.js"));
+const { runBoardIncidentSimulation } = require(
+  path.join(outDir, "lib/curriculum-incident-runner.js")
+);
+const { getBoard, saveBoard } = require(
+  path.join(outDir, "lib/boards-storage.js")
+);
 const { runPracticeSimulation } = require(
   path.join(outDir, "lib/practice-simulator.js")
 );
@@ -163,6 +177,129 @@ for (const ex of PRACTICE_EXERCISES) {
   assert(r1.allPassed === false, `Simulator ${ex.id} should not pass on starter design`);
   assert(JSON.stringify(r1.evaluations) === JSON.stringify(r2.evaluations), `Simulator ${ex.id} is non-deterministic`);
 }
+
+const memStore = new Map();
+globalThis.window = {
+  localStorage: {
+    getItem: (k) => (memStore.has(k) ? memStore.get(k) : null),
+    setItem: (k, v) => {
+      memStore.set(k, String(v));
+    },
+    removeItem: (k) => {
+      memStore.delete(k);
+    },
+  },
+};
+
+const syncUrlCh = getCurriculumChallenge("url-shortener");
+const syncInit = createInitialCurriculumState(syncUrlCh);
+const syncState1 = {
+  ...syncInit,
+  learnerNodes: [
+    ...syncInit.learnerNodes,
+    { id: "gw", label: "Gateway", role: "EDGE", kind: "gateway", owner: "Edge", layer: "baseline", x: 240, y: 120, width: 140, height: 64 },
+    { id: "cache", label: "Hot-link cache", role: "REDIS", kind: "cache", owner: "Core", layer: "baseline", x: 460, y: 80, width: 140, height: 64 },
+  ],
+  learnerEdges: [
+    { id: "e-vg", from: syncInit.learnerNodes[0].id, to: "gw", label: "GET /code", kind: "sync", layer: "baseline" },
+    { id: "e-gc", from: "gw", to: "cache", label: "lookup", kind: "sync", layer: "baseline" },
+  ],
+};
+const syncRes1 = syncCurriculumToLinkedBoard(syncUrlCh, syncState1);
+assert(syncRes1.ok && Boolean(syncRes1.boardId), "Initial sync to Whiteboard should create linked board");
+const syncStateLinked = { ...syncState1, linkedBoardId: syncRes1.boardId };
+const syncRes2 = syncCurriculumToLinkedBoard(syncUrlCh, syncStateLinked);
+assert(syncRes2.ok && syncRes2.boardId === syncRes1.boardId, "Re-sync should reuse the same linkedBoardId");
+
+const wbBefore = getBoard(syncRes1.boardId);
+assert(Boolean(wbBefore), "Linked board must exist in storage");
+const renamedElements = wbBefore.elements.map((el) =>
+  el.id === "ss-node-gw" ? { ...el, x: 310, label: "Edge Gateway v2\n(EDGE)" } : el
+);
+renamedElements.push({
+  id: "wb-freehand-1",
+  type: "freehand",
+  stroke: "cobalt",
+  points: [{ x: 20, y: 20 }, { x: 80, y: 40 }],
+});
+saveBoard({
+  ...wbBefore,
+  elements: renamedElements,
+  updatedAt: new Date().toISOString(),
+});
+
+const hydrated = hydrateCurriculumFromLinkedBoard(syncUrlCh, syncStateLinked);
+assert(hydrated.found && hydrated.changed, "Hydrating after Whiteboard edits should detect changes");
+assert(hydrated.annotationCount === 1, "Hydrating should count preserved Whiteboard freehand annotation");
+const updatedGw = hydrated.nodes.find((n) => n.id === "gw");
+assert(updatedGw && updatedGw.label === "Edge Gateway v2" && updatedGw.x === 310, "Renamed & moved node should reflect in Practice");
+
+const syncBack = syncCurriculumToLinkedBoard(syncUrlCh, {
+  ...syncStateLinked,
+  learnerNodes: hydrated.nodes,
+  learnerEdges: hydrated.edges,
+});
+assert(syncBack.ok && syncBack.boardId === syncRes1.boardId, "Syncing back from Practice keeps same boardId");
+const wbAfter = getBoard(syncRes1.boardId);
+assert(wbAfter.elements.some((el) => el.id === "wb-freehand-1"), "Whiteboard freehand annotation must be preserved after Practice re-sync");
+
+const urlFail1 = runBoardIncidentSimulation(syncUrlCh, syncInit);
+assert(urlFail1.outcome === "failed", "Viral cache miss with no cache should fail");
+const urlPass = runBoardIncidentSimulation(syncUrlCh, {
+  ...syncState1,
+  learnerNodes: [
+    ...syncState1.learnerNodes,
+    { id: "coal", label: "Miss coalescer", role: "SINGLEFLIGHT", kind: "service", owner: "Core", layer: "deepdive", x: 460, y: 180, width: 140, height: 64 },
+    { id: "db", label: "Link database", role: "PRIMARY DB", kind: "database", owner: "Core", layer: "baseline", x: 460, y: 280, width: 140, height: 64 },
+  ],
+  learnerEdges: [
+    ...syncState1.learnerEdges,
+    { id: "e-cc", from: "cache", to: "coal", label: "coalesce", kind: "sync", layer: "deepdive" },
+    { id: "e-cd", from: "coal", to: "db", label: "read once", kind: "sync", layer: "deepdive" },
+  ],
+});
+assert(urlPass.outcome === "passed", `Viral cache miss with Cache + Coalescer should pass, got ${urlPass.outcome}`);
+
+const payIncFail = runBoardIncidentSimulation(payments, payInit);
+assert(payIncFail.outcome === "failed", "Duplicate webhook without idempotency should fail");
+const pspNode = payAlt.learnerNodes.find((n) => n.kind === "external") ?? payAlt.learnerNodes[0];
+const payIncPass = runBoardIncidentSimulation(payments, {
+  ...payAlt,
+  learnerEdges: [
+    ...payAlt.learnerEdges,
+    { id: "e-psp-db", from: pspNode.id, to: "pay-db", label: "webhook", kind: "async", layer: "deepdive" },
+  ],
+});
+assert(payIncPass.outcome === "passed", `Duplicate webhook with idempotency + reconciler should pass, got ${payIncPass.outcome}`);
+
+const analyticsCh = getCurriculumChallenge("live-analytics");
+const anInit = createInitialCurriculumState(analyticsCh);
+const anHot = runBoardIncidentSimulation(analyticsCh, {
+  ...anInit,
+  learnerNodes: [
+    ...anInit.learnerNodes,
+    { id: "log", label: "Partitioned Log", role: "4 PARTITIONS", kind: "queue", owner: "Stream", layer: "baseline", x: 300, y: 140, width: 150, height: 64 },
+    { id: "cons", label: "Consumer Group", role: "WORKERS", kind: "worker", owner: "Stream", layer: "baseline", x: 520, y: 140, width: 150, height: 64 },
+  ],
+  learnerEdges: [
+    { id: "ae1", from: anInit.learnerNodes[0].id, to: "log", label: "tenant_id", kind: "async", layer: "baseline" },
+    { id: "ae2", from: "log", to: "cons", label: "poll", kind: "async", layer: "baseline" },
+  ],
+});
+assert(anHot.outcome === "partial", `Unsalted hot partition should report partial, got ${anHot.outcome}`);
+const anSalted = runBoardIncidentSimulation(analyticsCh, {
+  ...anInit,
+  learnerNodes: [
+    ...anInit.learnerNodes,
+    { id: "log", label: "Partitioned Log", role: "4 PARTITIONS", kind: "queue", owner: "Stream", layer: "baseline", x: 300, y: 140, width: 150, height: 64, idempotencyEnabled: true },
+    { id: "cons", label: "Consumer Group", role: "WORKERS", kind: "worker", owner: "Stream", layer: "baseline", x: 520, y: 140, width: 150, height: 64 },
+  ],
+  learnerEdges: [
+    { id: "ae1", from: anInit.learnerNodes[0].id, to: "log", label: "tenant_salted", kind: "async", layer: "baseline" },
+    { id: "ae2", from: "log", to: "cons", label: "poll", kind: "async", layer: "baseline" },
+  ],
+});
+assert(anSalted.outcome === "passed", `Salted hot partition should pass, got ${anSalted.outcome}`);
 
 fs.rmSync(outDir, { recursive: true, force: true });
 
