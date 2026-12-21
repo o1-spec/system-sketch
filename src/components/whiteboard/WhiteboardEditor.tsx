@@ -26,20 +26,25 @@ import {
 import type { CloudBoardRecord } from "@/types/cloud";
 import {
   computeCameraForRect,
+  computeSnapGuides,
   createId,
   findShapeAtPoint,
   getElementBounds,
+  getElementsInsideFrame,
   getSelectionBounds,
   hitTestElement,
   isShapeElement,
   normalizeRect,
   rectsIntersect,
   resolveArrowEndpoints,
+  type SnapGuide,
 } from "@/lib/whiteboard-geometry";
 import type {
   ArrowElement,
+  ArrowRouting,
   Camera,
   ElementStrokeColor,
+  FrameElement,
   GuidedStep,
   Point,
   Rect,
@@ -60,11 +65,20 @@ import {
   downloadBoardSvg,
 } from "@/lib/whiteboard-export";
 import {
+  alignElements,
+  applyElementStyle,
+  CLIPBOARD_STORAGE_KEY,
+  CLIPBOARD_TEXT_PREFIX,
+  distributeElements,
   duplicateElements,
   expandSelectionWithGroups,
+  extractElementStyle,
   groupElements,
+  preparePastedElements,
   reorderElements,
   ungroupElements,
+  type AlignmentKind,
+  type CopiedElementStyle,
 } from "@/lib/whiteboard-selection-ops";
 import {
   applyTheme,
@@ -72,8 +86,14 @@ import {
   THEME_CHANGE_EVENT,
 } from "@/components/ui/ThemeToggle";
 import { BoardSwitcherSidebar } from "./BoardSwitcherSidebar";
+import { CanvasMinimap } from "./CanvasMinimap";
+import {
+  CommandPaletteModal,
+  type CommandPaletteItem,
+} from "./CommandPaletteModal";
 import { MermaidImportDialog } from "./MermaidImportDialog";
 import { ShareBoardDialog, type CloudPublishProps } from "./ShareBoardDialog";
+import { ShortcutsHelpModal } from "./ShortcutsHelpModal";
 import { useWhiteboardHistory, type BoardState } from "./useWhiteboardHistory";
 
 type CloudSaveStatus = "saved" | "saving" | "failed" | "conflict";
@@ -193,6 +213,7 @@ const TOOL_ITEMS: { id: WhiteboardTool; label: string; shortcut: string }[] = [
   { id: "freehand", label: "Draw", shortcut: "P" },
   { id: "eraser", label: "Eraser", shortcut: "E" },
   { id: "text", label: "Text", shortcut: "T" },
+  { id: "frame", label: "Frame", shortcut: "F" },
   { id: "laser", label: "Laser", shortcut: "K" },
 ];
 
@@ -435,6 +456,16 @@ export function WhiteboardEditor({
   }, [laserTrail.length]);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
+  const [guidedFrameMode, setGuidedFrameMode] = useState(false);
+  const [copiedStyle, setCopiedStyle] = useState<CopiedElementStyle | null>(null);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [minimapOpen, setMinimapOpen] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findMatchIdx, setFindMatchIdx] = useState(0);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
 
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState({ width: 1200, height: 760 });
@@ -1432,26 +1463,177 @@ export function WhiteboardEditor({
     [commit]
   );
 
+  const copySelectedElements = useCallback(() => {
+    const selected = boardRef.current.elements.filter((el) =>
+      selectedIds.has(el.id)
+    );
+    if (selected.length === 0) return;
+    try {
+      window.localStorage.setItem(
+        CLIPBOARD_STORAGE_KEY,
+        JSON.stringify(selected)
+      );
+    } catch {}
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(`${CLIPBOARD_TEXT_PREFIX}${JSON.stringify(selected)}`)
+        .catch(() => {});
+    }
+    setToastMessage(
+      `Copied ${selected.length} ${selected.length === 1 ? "object" : "objects"}`
+    );
+  }, [selectedIds]);
+
+  const pasteCopiedElements = useCallback(
+    (rawText?: string) => {
+      let parsed: WhiteboardElement[] | null = null;
+      if (rawText && rawText.startsWith(CLIPBOARD_TEXT_PREFIX)) {
+        try {
+          const data = JSON.parse(rawText.slice(CLIPBOARD_TEXT_PREFIX.length));
+          if (Array.isArray(data) && data.length > 0) {
+            parsed = data as WhiteboardElement[];
+          }
+        } catch {}
+      }
+      if (!parsed) {
+        try {
+          const stored = window.localStorage.getItem(CLIPBOARD_STORAGE_KEY);
+          if (stored) {
+            const data = JSON.parse(stored);
+            if (Array.isArray(data) && data.length > 0) {
+              parsed = data as WhiteboardElement[];
+            }
+          }
+        } catch {}
+      }
+      if (!parsed || parsed.length === 0) return false;
+      const { pasted, newSelectedIds } = preparePastedElements(parsed, 28);
+      if (pasted.length === 0) return false;
+      commit((prev) => ({
+        ...prev,
+        elements: [...prev.elements, ...pasted],
+      }));
+      setSelectedIds(newSelectedIds);
+      setTool("select");
+      setToastMessage(
+        `Pasted ${pasted.length} ${pasted.length === 1 ? "object" : "objects"}`
+      );
+      return true;
+    },
+    [commit]
+  );
+
+  const copySelectedStyle = useCallback(() => {
+    const first = boardRef.current.elements.find((el) =>
+      selectedIds.has(el.id)
+    );
+    if (!first) return;
+    setCopiedStyle(extractElementStyle(first));
+    setToastMessage("Copied style");
+  }, [selectedIds]);
+
+  const pasteSelectedStyle = useCallback(() => {
+    if (!copiedStyle || selectedIds.size === 0) return;
+    commit((prev) => ({
+      ...prev,
+      elements: prev.elements.map((el) =>
+        selectedIds.has(el.id) ? applyElementStyle(el, copiedStyle) : el
+      ),
+    }));
+    setToastMessage("Applied style");
+  }, [copiedStyle, selectedIds, commit]);
+
+  const alignSelected = useCallback(
+    (kind: AlignmentKind) => {
+      if (selectedIds.size < 2) return;
+      commit((prev) => ({
+        ...prev,
+        elements: alignElements(prev.elements, selectedIds, kind),
+      }));
+    },
+    [selectedIds, commit]
+  );
+
+  const distributeSelected = useCallback(
+    (axis: "horizontal" | "vertical") => {
+      if (selectedIds.size < 3) return;
+      commit((prev) => ({
+        ...prev,
+        elements: distributeElements(prev.elements, selectedIds, axis),
+      }));
+    },
+    [selectedIds, commit]
+  );
+
+  const findMatches = useMemo(() => {
+    const q = findQuery.trim().toLowerCase();
+    if (!q) return [];
+    return board.elements.filter((el) => {
+      if (el.type === "text") return el.text.toLowerCase().includes(q);
+      if (el.type === "frame") return el.name.toLowerCase().includes(q);
+      if (
+        el.type === "rectangle" ||
+        el.type === "diamond" ||
+        el.type === "ellipse" ||
+        el.type === "arrow"
+      ) {
+        return (el.label ?? "").toLowerCase().includes(q);
+      }
+      return false;
+    });
+  }, [board.elements, findQuery]);
+
+  const focusFoundMatch = useCallback(
+    (index: number) => {
+      if (findMatches.length === 0) return;
+      const safeIdx =
+        ((index % findMatches.length) + findMatches.length) % findMatches.length;
+      setFindMatchIdx(safeIdx);
+      const target = findMatches[safeIdx];
+      setSelectedIds(new Set([target.id]));
+      const b = getElementBounds(target, boardRef.current.elements);
+      const rect = canvasRef.current?.getBoundingClientRect();
+      if (rect && rect.width > 0 && rect.height > 0) {
+        const nextCam = computeCameraForRect(b, rect.width, rect.height, 140, 1.4);
+        cameraRef.current = nextCam;
+        setCamera(nextCam);
+      }
+    },
+    [findMatches]
+  );
+
   useEffect(() => {
     function onPaste(event: ClipboardEvent) {
-      if (isPreviewing || shareOpen || mermaidOpen) return;
+      if (isPreviewing || shareOpen || mermaidOpen || commandOpen) return;
       if (isEditableTarget(event.target)) return;
       const items = event.clipboardData?.items;
-      if (!items) return;
-      for (const item of Array.from(items)) {
-        if (item.type.startsWith("image/")) {
-          const file = item.getAsFile();
-          if (file) {
-            event.preventDefault();
-            insertImageFromFile(file);
-            return;
+      if (items) {
+        for (const item of Array.from(items)) {
+          if (item.type.startsWith("image/")) {
+            const file = item.getAsFile();
+            if (file) {
+              event.preventDefault();
+              insertImageFromFile(file);
+              return;
+            }
           }
         }
+      }
+      const text = event.clipboardData?.getData("text/plain") ?? "";
+      if (pasteCopiedElements(text)) {
+        event.preventDefault();
       }
     }
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [isPreviewing, shareOpen, mermaidOpen, insertImageFromFile]);
+  }, [
+    isPreviewing,
+    shareOpen,
+    mermaidOpen,
+    commandOpen,
+    insertImageFromFile,
+    pasteCopiedElements,
+  ]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1465,9 +1647,48 @@ export function WhiteboardEditor({
         return;
       }
 
+      const mod = event.metaKey || event.ctrlKey;
+      if (mod && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setCommandOpen((v) => !v);
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        setFindOpen(true);
+        window.requestAnimationFrame(() => findInputRef.current?.focus());
+        return;
+      }
+
+      if (commandOpen || shortcutsOpen) {
+        return;
+      }
+
       if (isEditableTarget(event.target)) return;
 
-      const mod = event.metaKey || event.ctrlKey;
+      if (event.key === "?") {
+        event.preventDefault();
+        setShortcutsOpen((v) => !v);
+        return;
+      }
+
+      if (mod && event.altKey && event.key.toLowerCase() === "c") {
+        event.preventDefault();
+        copySelectedStyle();
+        return;
+      }
+      if (mod && event.altKey && event.key.toLowerCase() === "v") {
+        event.preventDefault();
+        pasteSelectedStyle();
+        return;
+      }
+      if (mod && !event.altKey && event.key.toLowerCase() === "c") {
+        if (selectedIds.size > 0) {
+          event.preventDefault();
+          copySelectedElements();
+          return;
+        }
+      }
       if (mod && event.key.toLowerCase() === "z" && !event.shiftKey) {
         event.preventDefault();
         undo();
@@ -1506,7 +1727,9 @@ export function WhiteboardEditor({
       if (event.key === "Escape") {
         setSelectedIds(new Set());
         setDraftFrameRect(null);
+        setGuidedFrameMode(false);
         setInsertMenuPos(null);
+        setFindOpen(false);
         setTool("select");
         return;
       }
@@ -1523,7 +1746,11 @@ export function WhiteboardEditor({
         else if (key === "p") setTool("freehand");
         else if (key === "e") setTool("eraser");
         else if (key === "t") setTool("text");
-        else if (key === "k") setTool("laser");
+        else if (key === "f") {
+          setGuidedFrameMode(false);
+          setReframingStepId(null);
+          setTool("frame");
+        } else if (key === "k") setTool("laser");
       }
     };
 
@@ -1543,6 +1770,12 @@ export function WhiteboardEditor({
     isPreviewing,
     shareOpen,
     mermaidOpen,
+    commandOpen,
+    shortcutsOpen,
+    selectedIds.size,
+    copySelectedElements,
+    copySelectedStyle,
+    pasteSelectedStyle,
     undo,
     redo,
     deleteSelected,
@@ -1689,6 +1922,7 @@ export function WhiteboardEditor({
         }
         interactionRef.current = { kind: "none" };
         setSnapTargetId(null);
+      setSnapGuides([]);
 
         const pts = Array.from(activePointersRef.current.values());
         const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
@@ -1907,11 +2141,22 @@ export function WhiteboardEditor({
         setActiveAuthorStepId(null);
 
         if (nextSelected.size > 0) {
+          const moveIds = new Set(nextSelected);
+          for (const el of boardRef.current.elements) {
+            if (moveIds.has(el.id) && el.type === "frame") {
+              for (const childId of getElementsInsideFrame(
+                el,
+                boardRef.current.elements
+              )) {
+                moveIds.add(childId);
+              }
+            }
+          }
           interactionRef.current = {
             kind: "move",
             startWorld: world,
             baseBoard: boardRef.current,
-            selectedIds: nextSelected,
+            selectedIds: moveIds,
             moved: false,
           };
         }
@@ -1982,9 +2227,10 @@ export function WhiteboardEditor({
       if (state.kind === "none") return;
 
       if (state.kind === "laser") {
+        const w = screenToWorld(event.clientX, event.clientY);
         setLaserTrail((prev) => [
           ...prev.slice(-48),
-          { x: world.x, y: world.y, t: performance.now() },
+          { x: w.x, y: w.y, t: performance.now() },
         ]);
         return;
       }
@@ -2099,9 +2345,40 @@ export function WhiteboardEditor({
       }
 
       if (state.kind === "move") {
-        const dx = world.x - state.startWorld.x;
-        const dy = world.y - state.startWorld.y;
+        let dx = world.x - state.startWorld.x;
+        let dy = world.y - state.startWorld.y;
         if (Math.hypot(dx, dy) > 1.5) state.moved = true;
+
+        if (!event.altKey) {
+          const movingEls = state.baseBoard.elements.filter((el) =>
+            state.selectedIds.has(el.id)
+          );
+          const baseBounds = getSelectionBounds(
+            movingEls,
+            state.baseBoard.elements
+          );
+          if (baseBounds) {
+            const shiftedBounds: Rect = {
+              x: baseBounds.x + dx,
+              y: baseBounds.y + dy,
+              width: baseBounds.width,
+              height: baseBounds.height,
+            };
+            const snap = computeSnapGuides(
+              state.selectedIds,
+              shiftedBounds,
+              state.baseBoard.elements,
+              6 / Math.max(cameraRef.current.zoom, 0.4)
+            );
+            dx += snap.dx;
+            dy += snap.dy;
+            setSnapGuides(snap.guides);
+          } else {
+            setSnapGuides([]);
+          }
+        } else {
+          setSnapGuides([]);
+        }
 
         setLive(() => ({
           ...state.baseBoard,
@@ -2112,7 +2389,8 @@ export function WhiteboardEditor({
               el.type === "diamond" ||
               el.type === "ellipse" ||
               el.type === "text" ||
-              el.type === "image"
+              el.type === "image" ||
+              el.type === "frame"
             ) {
               return { ...el, x: el.x + dx, y: el.y + dy };
             }
@@ -2162,7 +2440,8 @@ export function WhiteboardEditor({
               el.type === "diamond" ||
               el.type === "ellipse" ||
               el.type === "text" ||
-              el.type === "image"
+              el.type === "image" ||
+              el.type === "frame"
             ) {
               return { ...el, x: x1, y: y1, width: nextW, height: nextH };
             }
@@ -2244,6 +2523,7 @@ export function WhiteboardEditor({
       }
 
       setSnapTargetId(null);
+      setSnapGuides([]);
 
       if (state.kind === "marquee") {
         const rect = marqueeRect;
@@ -2263,11 +2543,36 @@ export function WhiteboardEditor({
         if (draftFrameRect && draftFrameRect.width > 24 && draftFrameRect.height > 24) {
           if (reframingStepId) {
             applyReframeToStep(reframingStepId, draftFrameRect);
-          } else {
+            setGuidedFrameMode(false);
+          } else if (guidedFrameMode) {
             openStepDraft(draftFrameRect);
+            setGuidedFrameMode(false);
+          } else {
+            const frameCount =
+              boardRef.current.elements.filter((e) => e.type === "frame").length +
+              1;
+            const newFrame: FrameElement = {
+              id: createId("frame"),
+              type: "frame",
+              x: Math.round(draftFrameRect.x),
+              y: Math.round(draftFrameRect.y),
+              width: Math.round(draftFrameRect.width),
+              height: Math.round(draftFrameRect.height),
+              name: `Frame ${frameCount}`,
+              stroke: activeColor,
+              strokeStyle: "dashed",
+            };
+            commit((prev) => ({
+              ...prev,
+              elements: [newFrame, ...prev.elements],
+            }));
+            setSelectedIds(new Set([newFrame.id]));
+            setDraftFrameRect(null);
+            if (!toolLocked) setTool("select");
           }
         } else {
           setDraftFrameRect(null);
+          setGuidedFrameMode(false);
           setTool("select");
         }
         return;
@@ -2348,6 +2653,9 @@ export function WhiteboardEditor({
       marqueeRect,
       draftFrameRect,
       reframingStepId,
+      guidedFrameMode,
+      activeColor,
+      commit,
       applyReframeToStep,
       openStepDraft,
       commitWithBase,
@@ -2518,6 +2826,22 @@ export function WhiteboardEditor({
       };
     }
 
+    if (inlineEditingElement.type === "frame") {
+      const fontSize = Math.max(11, 11 * camera.zoom);
+      return {
+        left: camera.x + inlineEditingElement.x * camera.zoom + 6,
+        top: camera.y + (inlineEditingElement.y - 22) * camera.zoom + 2,
+        minWidth: 120,
+        width: Math.max(140, Math.min(260, inlineEditingElement.width * camera.zoom)),
+        fontSize,
+        lineHeight: `${fontSize * 1.3}px`,
+        color: strokeToken(inlineEditingElement.stroke, darkCanvas),
+        textAlign: "left" as const,
+        fontClass: "font-mono font-semibold",
+        value: inlineEditingElement.name,
+      };
+    }
+
     if (inlineEditingElement.type === "arrow") {
       const { start, end } = resolveArrowEndpoints(
         inlineEditingElement,
@@ -2541,7 +2865,196 @@ export function WhiteboardEditor({
     }
 
     return null;
-  }, [inlineEditingElement, camera, board.elements]);
+  }, [inlineEditingElement, camera, board.elements, darkCanvas]);
+
+  const commandPaletteItems: CommandPaletteItem[] = useMemo(
+    () => [
+      {
+        id: "tool-select",
+        section: "Tool",
+        label: "Select",
+        shortcut: "V",
+        onSelect: () => setTool("select"),
+      },
+      {
+        id: "tool-pan",
+        section: "Tool",
+        label: "Pan canvas",
+        shortcut: "H",
+        onSelect: () => setTool("pan"),
+      },
+      {
+        id: "tool-rect",
+        section: "Tool",
+        label: "Rectangle",
+        shortcut: "R",
+        onSelect: () => setTool("rectangle"),
+      },
+      {
+        id: "tool-diamond",
+        section: "Tool",
+        label: "Diamond",
+        shortcut: "D",
+        onSelect: () => setTool("diamond"),
+      },
+      {
+        id: "tool-ellipse",
+        section: "Tool",
+        label: "Ellipse",
+        shortcut: "O",
+        onSelect: () => setTool("ellipse"),
+      },
+      {
+        id: "tool-arrow",
+        section: "Tool",
+        label: "Arrow",
+        shortcut: "A",
+        onSelect: () => setTool("arrow"),
+      },
+      {
+        id: "tool-line",
+        section: "Tool",
+        label: "Line",
+        shortcut: "L",
+        onSelect: () => setTool("line"),
+      },
+      {
+        id: "tool-draw",
+        section: "Tool",
+        label: "Freehand draw",
+        shortcut: "P",
+        onSelect: () => setTool("freehand"),
+      },
+      {
+        id: "tool-eraser",
+        section: "Tool",
+        label: "Eraser",
+        shortcut: "E",
+        onSelect: () => setTool("eraser"),
+      },
+      {
+        id: "tool-text",
+        section: "Tool",
+        label: "Text",
+        shortcut: "T",
+        onSelect: () => setTool("text"),
+      },
+      {
+        id: "tool-frame",
+        section: "Tool",
+        label: "Frame / Boundary",
+        shortcut: "F",
+        onSelect: () => {
+          setGuidedFrameMode(false);
+          setReframingStepId(null);
+          setTool("frame");
+        },
+      },
+      {
+        id: "tool-laser",
+        section: "Tool",
+        label: "Laser pointer",
+        shortcut: "K",
+        onSelect: () => setTool("laser"),
+      },
+      {
+        id: "insert-mermaid",
+        section: "Insert",
+        label: "Insert from Mermaid diagram",
+        keywords: "code flowchart diagram",
+        onSelect: () => setMermaidOpen(true),
+      },
+      {
+        id: "insert-image",
+        section: "Insert",
+        label: "Insert image from file",
+        keywords: "photo png jpg",
+        onSelect: () => imageInputRef.current?.click(),
+      },
+      {
+        id: "view-find",
+        section: "View",
+        label: "Find text on canvas",
+        shortcut: "⌘F",
+        onSelect: () => {
+          setFindOpen(true);
+          window.requestAnimationFrame(() => findInputRef.current?.focus());
+        },
+      },
+      {
+        id: "view-minimap",
+        section: "View",
+        label: minimapOpen ? "Hide minimap" : "Show minimap",
+        onSelect: () => setMinimapOpen((v) => !v),
+      },
+      {
+        id: "view-fit",
+        section: "View",
+        label: "Fit board to screen",
+        onSelect: handleFitToContent,
+      },
+      {
+        id: "view-theme",
+        section: "View",
+        label: darkCanvas ? "Switch to Light Mode" : "Switch to Dark Mode",
+        keywords: "theme appearance",
+        onSelect: toggleDarkCanvas,
+      },
+      {
+        id: "view-boards",
+        section: "View",
+        label: switcherOpen ? "Hide Boards sidebar" : "Open Boards sidebar",
+        keywords: "folders switcher",
+        onSelect: () => setSwitcherOpen((v) => !v),
+      },
+      {
+        id: "export-png",
+        section: "Export",
+        label: "Export PNG (2×)",
+        onSelect: async () => {
+          const ok = await downloadBoardPng(
+            boardRef.current.elements,
+            boardTitleRef.current,
+            darkCanvas
+          );
+          setToastMessage(ok ? "Exported PNG (2×)" : "PNG export failed");
+        },
+      },
+      {
+        id: "export-svg",
+        section: "Export",
+        label: "Export SVG",
+        onSelect: () => {
+          downloadBoardSvg(
+            boardRef.current.elements,
+            boardTitleRef.current,
+            darkCanvas
+          );
+          setToastMessage("Exported SVG");
+        },
+      },
+      {
+        id: "share-publish",
+        section: "Share",
+        label: "Publish / Share board",
+        onSelect: () => setShareOpen(true),
+      },
+      {
+        id: "help-shortcuts",
+        section: "Help",
+        label: "Keyboard shortcuts",
+        shortcut: "?",
+        onSelect: () => setShortcutsOpen(true),
+      },
+    ],
+    [
+      darkCanvas,
+      handleFitToContent,
+      minimapOpen,
+      switcherOpen,
+      toggleDarkCanvas,
+    ]
+  );
 
   const multiSelectionBounds = useMemo(() => {
     if (selectedElements.length <= 1) return null;
@@ -2884,6 +3397,9 @@ export function WhiteboardEditor({
                     if (isShapeElement(el) || el.type === "arrow") {
                       return { ...el, label: nextVal };
                     }
+                    if (el.type === "frame") {
+                      return { ...el, name: nextVal };
+                    }
                     return el;
                   }),
                 }));
@@ -2956,6 +3472,9 @@ export function WhiteboardEditor({
                     }
                     if (isShapeElement(el) || el.type === "arrow") {
                       return { ...el, label: nextVal };
+                    }
+                    if (el.type === "frame") {
+                      return { ...el, name: nextVal };
                     }
                     return el;
                   }),
@@ -3347,6 +3866,36 @@ export function WhiteboardEditor({
                   </g>
                 )}
 
+              {!isPreviewing && snapGuides.length > 0 && (
+                <g pointerEvents="none" aria-hidden="true">
+                  {snapGuides.map((g, idx) =>
+                    g.orientation === "vertical" ? (
+                      <line
+                        key={`v-${idx}`}
+                        x1={g.pos}
+                        y1={g.start}
+                        x2={g.pos}
+                        y2={g.end}
+                        stroke="#1B4DFF"
+                        strokeWidth={1 / camera.zoom}
+                        strokeDasharray={`${4 / camera.zoom} ${3 / camera.zoom}`}
+                      />
+                    ) : (
+                      <line
+                        key={`h-${idx}`}
+                        x1={g.start}
+                        y1={g.pos}
+                        x2={g.end}
+                        y2={g.pos}
+                        stroke="#1B4DFF"
+                        strokeWidth={1 / camera.zoom}
+                        strokeDasharray={`${4 / camera.zoom} ${3 / camera.zoom}`}
+                      />
+                    )
+                  )}
+                </g>
+              )}
+
               {!isPreviewing && multiSelectionBounds && (
                 <rect
                   x={multiSelectionBounds.x - 6}
@@ -3405,6 +3954,9 @@ export function WhiteboardEditor({
                     }
                     if (isShapeElement(el) || el.type === "arrow") {
                       return { ...el, label: nextVal };
+                    }
+                    if (el.type === "frame") {
+                      return { ...el, name: nextVal };
                     }
                     return el;
                   }),
@@ -3465,7 +4017,9 @@ export function WhiteboardEditor({
                 <span>
                   {reframingStep
                     ? `Reframing “${reframingStep.title}” — drag a new focus area on the board`
-                    : "Drag across any area on the board to frame a Guided View shot"}
+                    : guidedFrameMode
+                      ? "Drag across any area on the board to frame a Guided View shot"
+                      : "Drag on the canvas to draw a named Frame / service boundary"}
                 </span>
                 {reframingStep && selectedIds.size > 0 && (
                   <button
@@ -3480,6 +4034,7 @@ export function WhiteboardEditor({
                   type="button"
                   onClick={() => {
                     setReframingStepId(null);
+                    setGuidedFrameMode(false);
                     setDraftFrameRect(null);
                     setTool("select");
                   }}
@@ -3488,6 +4043,62 @@ export function WhiteboardEditor({
                   Cancel
                 </button>
               </div>
+            </div>
+          )}
+
+          {findOpen && !isPreviewing && (
+            <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5 rounded-sm border border-rule-strong bg-sheet/98 px-2.5 py-1.5 shadow-lg backdrop-blur-xs">
+              <input
+                ref={findInputRef}
+                type="text"
+                value={findQuery}
+                onChange={(e) => {
+                  setFindQuery(e.target.value);
+                  setFindMatchIdx(0);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setFindOpen(false);
+                  } else if (e.key === "Enter") {
+                    e.preventDefault();
+                    focusFoundMatch(e.shiftKey ? findMatchIdx - 1 : findMatchIdx + 1);
+                  }
+                }}
+                placeholder="Find on canvas…"
+                className="h-6 w-40 bg-transparent text-xs text-ink placeholder:text-ink-soft focus:outline-none"
+              />
+              <span className="font-mono text-[10px] text-ink-soft">
+                {findMatches.length === 0
+                  ? "0/0"
+                  : `${(findMatchIdx % findMatches.length) + 1}/${findMatches.length}`}
+              </span>
+              <button
+                type="button"
+                disabled={findMatches.length === 0}
+                onClick={() => focusFoundMatch(findMatchIdx - 1)}
+                aria-label="Previous match"
+                className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-xs border border-rule text-xs text-ink hover:border-cobalt hover:text-cobalt disabled:opacity-40"
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                disabled={findMatches.length === 0}
+                onClick={() => focusFoundMatch(findMatchIdx + 1)}
+                aria-label="Next match"
+                className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-xs border border-rule text-xs text-ink hover:border-cobalt hover:text-cobalt disabled:opacity-40"
+              >
+                ↓
+              </button>
+              <button
+                type="button"
+                onClick={() => setFindOpen(false)}
+                aria-label="Close find bar"
+                className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-xs text-xs text-ink-soft hover:bg-paper hover:text-ink"
+              >
+                ×
+              </button>
             </div>
           )}
 
@@ -3591,30 +4202,94 @@ export function WhiteboardEditor({
                       </div>
                     )}
 
+                    {singleSelected.type === "frame" && (
+                      <div className="space-y-2">
+                        <div>
+                          <label
+                            htmlFor="frame-name-input"
+                            className="mb-1 block font-mono text-[10px] text-ink-subtle"
+                          >
+                            Frame name
+                          </label>
+                          <input
+                            id="frame-name-input"
+                            type="text"
+                            value={singleSelected.name}
+                            onChange={(e) =>
+                              updateElementLive(singleSelected.id, (el) =>
+                                el.type === "frame"
+                                  ? { ...el, name: e.target.value }
+                                  : el
+                              )
+                            }
+                            onBlur={finishFieldEdit}
+                            placeholder="e.g. Auth Boundary"
+                            className="h-8 w-full rounded-sm border border-rule-strong bg-sheet px-2 font-mono text-xs text-ink placeholder:text-ink-subtle"
+                          />
+                        </div>
+                        <p className="font-mono text-[9.5px] text-ink-subtle">
+                          Dragging a frame moves everything inside it
+                        </p>
+                      </div>
+                    )}
+
                     {singleSelected.type === "arrow" && (
-                      <div>
-                        <label
-                          htmlFor="arrow-label-input"
-                          className="mb-1 block font-mono text-[10px] text-ink-subtle"
-                        >
-                          Arrow label
-                        </label>
-                        <input
-                          id="arrow-label-input"
-                          type="text"
-                          value={singleSelected.label ?? ""}
-                          onChange={(e) =>
-                            updateElementLive(singleSelected.id, (el) =>
-                              el.type === "arrow"
-                                ? { ...el, label: e.target.value }
-                                : el
-                            )
-                          }
-                          onBlur={finishFieldEdit}
-                          placeholder="e.g. Open sheet"
-                          className="h-8 w-full rounded-sm border border-rule-strong bg-sheet px-2 font-mono text-xs text-ink placeholder:text-ink-subtle"
-                        />
-                        <p className="mt-1.5 font-mono text-[9.5px] text-ink-subtle">
+                      <div className="space-y-2">
+                        <div>
+                          <label
+                            htmlFor="arrow-label-input"
+                            className="mb-1 block font-mono text-[10px] text-ink-subtle"
+                          >
+                            Arrow label
+                          </label>
+                          <input
+                            id="arrow-label-input"
+                            type="text"
+                            value={singleSelected.label ?? ""}
+                            onChange={(e) =>
+                              updateElementLive(singleSelected.id, (el) =>
+                                el.type === "arrow"
+                                  ? { ...el, label: e.target.value }
+                                  : el
+                              )
+                            }
+                            onBlur={finishFieldEdit}
+                            placeholder="e.g. Open sheet"
+                            className="h-8 w-full rounded-sm border border-rule-strong bg-sheet px-2 font-mono text-xs text-ink placeholder:text-ink-subtle"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] text-ink-subtle">Route</span>
+                          <div className="grid grid-cols-3 gap-1">
+                            {(
+                              [
+                                ["straight", "Direct"],
+                                ["elbow", "Elbow"],
+                                ["curved", "Curve"],
+                              ] as const
+                            ).map(([rt, lbl]) => (
+                              <button
+                                key={rt}
+                                type="button"
+                                onClick={() =>
+                                  updateElementImmediate(singleSelected.id, (el) =>
+                                    el.type === "arrow"
+                                      ? { ...el, routing: rt as ArrowRouting }
+                                      : el
+                                  )
+                                }
+                                className={`cursor-pointer rounded-xs border px-1.5 py-0.5 font-mono text-[9.5px] ${
+                                  (singleSelected.routing ?? "straight") === rt
+                                    ? "border-cobalt bg-cobalt-tint text-cobalt"
+                                    : "border-rule bg-sheet text-ink-muted"
+                                }`}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <p className="font-mono text-[9.5px] text-ink-subtle">
                           {singleSelected.startBinding || singleSelected.endBinding
                             ? "Attached to shape — moves automatically"
                             : "Drag endpoints onto shapes to attach"}
@@ -3653,7 +4328,8 @@ export function WhiteboardEditor({
                         </div>
                       </div>
 
-                      {isShapeElement(singleSelected) && (
+                      {(isShapeElement(singleSelected) ||
+                        singleSelected.type === "frame") && (
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono text-[10px] text-ink-subtle">Fill</span>
                           <div className="flex flex-wrap items-center gap-1">
@@ -3664,7 +4340,9 @@ export function WhiteboardEditor({
                                 aria-label={`Set fill to ${f.label}`}
                                 onClick={() =>
                                   updateElementImmediate(singleSelected.id, (el) =>
-                                    isShapeElement(el) ? { ...el, fill: f.id } : el
+                                    isShapeElement(el) || el.type === "frame"
+                                      ? { ...el, fill: f.id }
+                                      : el
                                   )
                                 }
                                 className={`flex h-5 w-5 cursor-pointer items-center justify-center rounded-xs border ${
@@ -3787,6 +4465,39 @@ export function WhiteboardEditor({
                         </div>
                       )}
 
+                      {(isShapeElement(singleSelected) ||
+                        singleSelected.type === "arrow") && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] text-ink-subtle">Feel</span>
+                          <div className="grid grid-cols-2 gap-1">
+                            {(
+                              [
+                                [0, "Clean"],
+                                [1, "Sketchy"],
+                              ] as const
+                            ).map(([r, lbl]) => (
+                              <button
+                                key={lbl}
+                                type="button"
+                                onClick={() =>
+                                  updateElementImmediate(singleSelected.id, (el) => ({
+                                    ...el,
+                                    roughness: r,
+                                  }))
+                                }
+                                className={`cursor-pointer rounded-xs border px-2 py-0.5 font-mono text-[9.5px] ${
+                                  (singleSelected.roughness ?? 0) === r
+                                    ? "border-cobalt bg-cobalt-tint text-cobalt"
+                                    : "border-rule bg-sheet text-ink-muted"
+                                }`}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono text-[10px] text-ink-subtle">
                           Opacity {Math.round((singleSelected.opacity ?? 1) * 100)}%
@@ -3832,6 +4543,26 @@ export function WhiteboardEditor({
                           ))}
                         </div>
                       </div>
+
+                      <div className="grid grid-cols-2 gap-1 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={copySelectedStyle}
+                          title="Copy style (Alt+Cmd/Ctrl+C)"
+                          className="cursor-pointer rounded-xs border border-rule bg-sheet py-0.5 font-mono text-[10px] text-ink-muted hover:border-cobalt hover:text-cobalt"
+                        >
+                          Copy style
+                        </button>
+                        <button
+                          type="button"
+                          onClick={pasteSelectedStyle}
+                          disabled={!copiedStyle}
+                          title="Paste style (Alt+Cmd/Ctrl+V)"
+                          className="cursor-pointer rounded-xs border border-rule bg-sheet py-0.5 font-mono text-[10px] text-ink-muted hover:border-cobalt hover:text-cobalt disabled:opacity-40"
+                        >
+                          Paste style
+                        </button>
+                      </div>
                     </div>
 
                     <button
@@ -3839,13 +4570,22 @@ export function WhiteboardEditor({
                       onClick={() =>
                         reframingStep
                           ? applyReframeToStep(reframingStep.id)
-                          : openStepDraft()
+                          : singleSelected.type === "frame"
+                            ? openStepDraft({
+                                x: singleSelected.x,
+                                y: singleSelected.y,
+                                width: singleSelected.width,
+                                height: singleSelected.height,
+                              })
+                            : openStepDraft()
                       }
                       className="w-full cursor-pointer rounded-sm border border-cobalt/35 bg-cobalt-tint py-1.5 text-xs font-medium text-cobalt transition-colors hover:bg-cobalt hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
                     >
                       {reframingStep
                         ? "Use selection for frame"
-                        : "+ Frame step from selection"}
+                        : singleSelected.type === "frame"
+                          ? "+ Guided View step from frame"
+                          : "+ Frame step from selection"}
                     </button>
                   </div>
                 ) : (
@@ -3889,6 +4629,55 @@ export function WhiteboardEditor({
                         >
                           Group
                         </button>
+                      )}
+                    </div>
+                    <div className="space-y-1.5 border-t border-rule pt-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] text-ink-subtle">Align</span>
+                        <div className="grid grid-cols-6 gap-1">
+                          {(
+                            [
+                              ["left", "⫷", "Align left"],
+                              ["center-x", "⫿", "Align horizontal center"],
+                              ["right", "⫸", "Align right"],
+                              ["top", "⊤", "Align top"],
+                              ["center-y", "⊶", "Align vertical middle"],
+                              ["bottom", "⊥", "Align bottom"],
+                            ] as const
+                          ).map(([kind, icon, title]) => (
+                            <button
+                              key={kind}
+                              type="button"
+                              title={title}
+                              aria-label={title}
+                              onClick={() => alignSelected(kind)}
+                              className="cursor-pointer rounded-xs border border-rule bg-sheet px-1 py-0.5 font-mono text-[10px] text-ink hover:border-cobalt hover:text-cobalt"
+                            >
+                              {icon}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      {selectedElements.length >= 3 && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] text-ink-subtle">Distribute</span>
+                          <div className="grid grid-cols-2 gap-1">
+                            <button
+                              type="button"
+                              onClick={() => distributeSelected("horizontal")}
+                              className="cursor-pointer rounded-xs border border-rule bg-sheet px-2 py-0.5 font-mono text-[10px] text-ink hover:border-cobalt hover:text-cobalt"
+                            >
+                              Horiz
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => distributeSelected("vertical")}
+                              className="cursor-pointer rounded-xs border border-rule bg-sheet px-2 py-0.5 font-mono text-[10px] text-ink hover:border-cobalt hover:text-cobalt"
+                            >
+                              Vert
+                            </button>
+                          </div>
+                        </div>
                       )}
                     </div>
                     <button
@@ -3943,6 +4732,52 @@ export function WhiteboardEditor({
               >
                 Fit
               </button>
+              <span aria-hidden="true" className="mx-0.5 hidden h-4 w-px bg-rule-strong sm:block" />
+              <button
+                type="button"
+                onClick={() => setMinimapOpen((v) => !v)}
+                aria-pressed={minimapOpen}
+                title="Toggle minimap"
+                className={`hidden h-7 cursor-pointer items-center rounded-xs px-2 font-mono text-[10.5px] sm:inline-flex ${
+                  minimapOpen
+                    ? "bg-cobalt-soft text-cobalt"
+                    : "text-ink-muted hover:bg-sheet hover:text-ink"
+                }`}
+              >
+                Map
+              </button>
+              <button
+                type="button"
+                onClick={() => setCommandOpen(true)}
+                title="Command palette (Cmd/Ctrl+K)"
+                className="hidden h-7 cursor-pointer items-center rounded-xs px-2 font-mono text-[10.5px] text-ink-muted hover:bg-sheet hover:text-ink sm:inline-flex"
+              >
+                ⌘K
+              </button>
+              <button
+                type="button"
+                onClick={() => setShortcutsOpen(true)}
+                title="Keyboard shortcuts (?)"
+                aria-label="Keyboard shortcuts"
+                className="hidden h-7 w-7 cursor-pointer items-center justify-center rounded-xs font-mono text-[11px] text-ink-muted hover:bg-sheet hover:text-ink sm:inline-flex"
+              >
+                ?
+              </button>
+            </div>
+          )}
+
+          {!isPreviewing && minimapOpen && (
+            <div className="absolute right-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 hidden sm:block">
+              <CanvasMinimap
+                elements={board.elements}
+                camera={camera}
+                viewport={viewport}
+                onNavigate={(nextCam) => {
+                  cameraRef.current = nextCam;
+                  setCamera(nextCam);
+                }}
+                onClose={() => setMinimapOpen(false)}
+              />
             </div>
           )}
 
@@ -4009,12 +4844,18 @@ export function WhiteboardEditor({
                 onClick={() => {
                   setReframingStepId(null);
                   setPendingStepDraft(null);
-                  setTool(tool === "frame" ? "select" : "frame");
+                  if (tool === "frame" && guidedFrameMode) {
+                    setGuidedFrameMode(false);
+                    setTool("select");
+                  } else {
+                    setGuidedFrameMode(true);
+                    setTool("frame");
+                  }
                 }}
-                aria-pressed={tool === "frame" && !reframingStepId}
+                aria-pressed={tool === "frame" && guidedFrameMode && !reframingStepId}
                 title="Drag a custom focus box anywhere on the board"
                 className={`inline-flex cursor-pointer items-center gap-1.5 rounded-sm border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                  tool === "frame" && !reframingStepId
+                  tool === "frame" && guidedFrameMode && !reframingStepId
                     ? "border-cobalt bg-cobalt-tint text-cobalt"
                     : "border-rule-strong bg-sheet text-ink hover:border-ink"
                 }`}
@@ -4330,6 +5171,17 @@ export function WhiteboardEditor({
         steps={board.steps}
         onToast={(msg) => setToastMessage(msg)}
         onClose={() => setShareOpen(false)}
+      />
+
+      <CommandPaletteModal
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        items={commandPaletteItems}
+      />
+
+      <ShortcutsHelpModal
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
       />
 
       <ToastBanner

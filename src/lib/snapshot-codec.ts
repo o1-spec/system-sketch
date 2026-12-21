@@ -310,6 +310,7 @@ export function validateSnapshot(raw: unknown): SnapshotDecodeResult {
         strokeWidth: isFiniteNum(e.strokeWidth) ? e.strokeWidth : undefined,
         strokeStyle: e.strokeStyle,
         opacity: isFiniteNum(e.opacity) ? e.opacity : undefined,
+        roughness: e.roughness === 0 || e.roughness === 1 ? e.roughness : undefined,
         edgeStyle:
           e.edgeStyle === "sharp" || e.edgeStyle === "rounded"
             ? e.edgeStyle
@@ -404,6 +405,46 @@ export function validateSnapshot(raw: unknown): SnapshotDecodeResult {
           : undefined,
         strokeWidth: isFiniteNum(e.strokeWidth) ? e.strokeWidth : undefined,
         opacity: isFiniteNum(e.opacity) ? e.opacity : undefined,
+        roughness: e.roughness === 0 || e.roughness === 1 ? e.roughness : undefined,
+        routing:
+          e.routing === "straight" ||
+          e.routing === "elbow" ||
+          e.routing === "curved"
+            ? e.routing
+            : undefined,
+        groupId: typeof e.groupId === "string" ? e.groupId : undefined,
+        stroke: e.stroke,
+      });
+    } else if (e.type === "frame") {
+      if (
+        !isFiniteNum(e.x) ||
+        !isFiniteNum(e.y) ||
+        !isFiniteNum(e.width) ||
+        !isFiniteNum(e.height) ||
+        typeof e.name !== "string" ||
+        !isValidFill(e.fill)
+      ) {
+        return {
+          ok: false,
+          reason: "malformed",
+          message: "A frame element in this snapshot is invalid.",
+        };
+      }
+      validatedElements.push({
+        id: e.id,
+        type: "frame",
+        x: e.x,
+        y: e.y,
+        width: Math.max(e.width, 40),
+        height: Math.max(e.height, 40),
+        name: e.name,
+        fill: e.fill,
+        strokeWidth: isFiniteNum(e.strokeWidth) ? e.strokeWidth : undefined,
+        strokeStyle: isValidStrokeStyle(e.strokeStyle)
+          ? e.strokeStyle
+          : undefined,
+        opacity: isFiniteNum(e.opacity) ? e.opacity : undefined,
+        roughness: e.roughness === 0 || e.roughness === 1 ? e.roughness : undefined,
         groupId: typeof e.groupId === "string" ? e.groupId : undefined,
         stroke: e.stroke,
       });

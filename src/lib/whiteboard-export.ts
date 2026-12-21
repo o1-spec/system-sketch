@@ -1,4 +1,9 @@
 import {
+  buildSketchyDiamondPath,
+  buildSketchyEllipsePath,
+  buildSketchyRectPath,
+  buildSketchySegment,
+  computeArrowPath,
   getSelectionBounds,
   pointsToSmoothPath,
   resolveArrowEndpoints,
@@ -113,6 +118,19 @@ export function exportBoardToSvgString(
       const op = el.opacity ?? 1;
       const opAttr = op < 1 ? ` opacity="${op}"` : "";
 
+      if (el.type === "frame") {
+        const fill =
+          el.fill && el.fill !== "sheet"
+            ? resolveFillColor(el.fill, darkMode)
+            : darkMode
+              ? "rgba(255,255,255,0.025)"
+              : "rgba(27,26,23,0.02)";
+        const dash = resolveDashArray(el.strokeStyle ?? "dashed");
+        const title = el.name || "Frame";
+        const tabWidth = Math.min(Math.max(title.length * 7.2 + 18, 68), el.width);
+        return `<g${opAttr}><rect x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" rx="6" fill="${fill}" stroke="${stroke}" stroke-opacity="0.6" stroke-width="${el.strokeWidth ?? 1.25}"${dash ? ` stroke-dasharray="${dash}"` : ""}/><g transform="translate(${el.x}, ${el.y - 22})"><rect width="${tabWidth}" height="20" rx="3" fill="${labelBg}" stroke="${stroke}" stroke-opacity="0.45" stroke-width="1"/><text x="9" y="13.5" fill="${stroke}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="600">${escapeXml(title)}</text></g></g>`;
+      }
+
       if (el.type === "rectangle") {
         const fill = resolveFillColor(el.fill, darkMode);
         const dash = resolveDashArray(el.strokeStyle, el.dashed);
@@ -126,6 +144,10 @@ export function exportBoardToSvgString(
               )
               .join("")}</text>`
           : "";
+        if (el.roughness === 1) {
+          const sketchy = buildSketchyRectPath(el.x, el.y, el.width, el.height, el.id);
+          return `<g${opAttr}><rect x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" rx="${rx}" fill="${fill}" stroke="none"/><path d="${sketchy}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ""}/>${labelMarkup}</g>`;
+        }
         return `<g${opAttr}><rect x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" rx="${rx}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>${labelMarkup}</g>`;
       }
 
@@ -144,6 +166,10 @@ export function exportBoardToSvgString(
               )
               .join("")}</text>`
           : "";
+        if (el.roughness === 1) {
+          const sketchy = buildSketchyDiamondPath(el.x, el.y, el.width, el.height, el.id);
+          return `<g${opAttr}><polygon points="${pts}" fill="${fill}" stroke="none"/><path d="${sketchy}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ""}/>${labelMarkup}</g>`;
+        }
         return `<g${opAttr}><polygon points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="${el.edgeStyle === "sharp" ? "miter" : "round"}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>${labelMarkup}</g>`;
       }
 
@@ -161,6 +187,10 @@ export function exportBoardToSvgString(
               )
               .join("")}</text>`
           : "";
+        if (el.roughness === 1) {
+          const sketchy = buildSketchyEllipsePath(cx, cy, el.width / 2, el.height / 2, el.id);
+          return `<g${opAttr}><ellipse cx="${cx}" cy="${cy}" rx="${el.width / 2}" ry="${el.height / 2}" fill="${fill}" stroke="none"/><path d="${sketchy}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ""}/>${labelMarkup}</g>`;
+        }
         return `<g${opAttr}><ellipse cx="${cx}" cy="${cy}" rx="${el.width / 2}" ry="${el.height / 2}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>${labelMarkup}</g>`;
       }
 
@@ -191,18 +221,21 @@ export function exportBoardToSvgString(
       }
 
       const { start, end } = resolveArrowEndpoints(el, elements);
+      const { d: routedPath, labelPos } = computeArrowPath(el, start, end);
+      const pathD =
+        el.roughness === 1 && (el.routing ?? "straight") === "straight"
+          ? buildSketchySegment(start, end, el.id, 1)
+          : routedPath;
       const dash = resolveDashArray(el.strokeStyle, el.dashed);
-      const midX = (start.x + end.x) / 2;
-      const midY = (start.y + end.y) / 2;
       const label = el.label?.trim();
       const labelWidth = label ? Math.max(label.length * 6.6 + 16, 62) : 0;
       const markerAttr = el.noArrowhead
         ? ""
         : ` marker-end="url(#exp-arrow-${el.stroke})"`;
       const labelMarkup = label
-        ? `<g transform="translate(${midX - labelWidth / 2}, ${midY - 11})"><rect width="${labelWidth}" height="22" rx="3" fill="${labelBg}" stroke="${stroke}" stroke-width="1"/><text x="${labelWidth / 2}" y="14.5" text-anchor="middle" fill="${stroke}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="10.5" font-weight="500">${escapeXml(label)}</text></g>`
+        ? `<g transform="translate(${labelPos.x - labelWidth / 2}, ${labelPos.y - 11})"><rect width="${labelWidth}" height="22" rx="3" fill="${labelBg}" stroke="${stroke}" stroke-width="1"/><text x="${labelWidth / 2}" y="14.5" text-anchor="middle" fill="${stroke}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="10.5" font-weight="500">${escapeXml(label)}</text></g>`
         : "";
-      return `<g${opAttr}><line x1="${start.x}" y1="${start.y}" x2="${end.x}" y2="${end.y}" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ""}${markerAttr}/>${labelMarkup}</g>`;
+      return `<g${opAttr}><path d="${pathD}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ""}${markerAttr}/>${labelMarkup}</g>`;
     })
     .join("");
 

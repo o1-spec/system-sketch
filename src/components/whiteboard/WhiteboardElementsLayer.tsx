@@ -2,6 +2,11 @@
 
 import { useId } from "react";
 import {
+  buildSketchyDiamondPath,
+  buildSketchyEllipsePath,
+  buildSketchyRectPath,
+  buildSketchySegment,
+  computeArrowPath,
   pointsToSmoothPath,
   resolveArrowEndpoints,
 } from "@/lib/whiteboard-geometry";
@@ -196,9 +201,61 @@ export function WhiteboardElementsLayer({
             : baseStroke;
         const opacity = el.opacity ?? 1;
 
+        if (el.type === "frame") {
+          const sw = el.strokeWidth ?? 1.25;
+          const frameFill =
+            el.fill && el.fill !== "sheet"
+              ? fillToken(el.fill, darkMode)
+              : darkMode
+                ? "rgba(255,255,255,0.025)"
+                : "rgba(27,26,23,0.02)";
+          const title = el.name || "Frame";
+          const tabWidth = Math.min(Math.max(title.length * 7.2 + 18, 68), el.width);
+          return (
+            <g key={el.id} opacity={opacity}>
+              <rect
+                x={el.x}
+                y={el.y}
+                width={el.width}
+                height={el.height}
+                rx="6"
+                fill={frameFill}
+                stroke={stroke}
+                strokeWidth={isSelected ? Math.max(sw, 1.8) : sw}
+                strokeDasharray={dashArrayFor(el.strokeStyle ?? "dashed")}
+                strokeOpacity={isSelected ? 0.95 : 0.6}
+              />
+              {editingElementId !== el.id && (
+                <g transform={`translate(${el.x}, ${el.y - 22})`}>
+                  <rect
+                    width={tabWidth}
+                    height="20"
+                    rx="3"
+                    fill={labelBg}
+                    stroke={stroke}
+                    strokeOpacity={isSelected ? 0.95 : 0.45}
+                    strokeWidth="1"
+                  />
+                  <text
+                    x="9"
+                    y="13.5"
+                    fill={isSelected ? stroke : textDefault}
+                    fontSize="11"
+                    fontWeight="600"
+                    className="font-mono select-none"
+                  >
+                    {title}
+                  </text>
+                </g>
+              )}
+            </g>
+          );
+        }
+
         if (el.type === "rectangle") {
           const lines = (el.label ?? "").split("\n").filter(Boolean);
           const sw = el.strokeWidth ?? 1.45;
+          const isSketchy = el.roughness === 1;
           return (
             <g key={el.id} opacity={opacity}>
               {isSnapTarget && (
@@ -222,10 +279,21 @@ export function WhiteboardElementsLayer({
                 height={el.height}
                 rx={el.edgeStyle === "sharp" ? 0 : 4}
                 fill={fillToken(el.fill, darkMode)}
-                stroke={stroke}
+                stroke={isSketchy ? "none" : stroke}
                 strokeWidth={isSelected ? Math.max(sw, 2) : sw}
                 strokeDasharray={dashArrayFor(el.strokeStyle, el.dashed)}
               />
+              {isSketchy && (
+                <path
+                  d={buildSketchyRectPath(el.x, el.y, el.width, el.height, el.id)}
+                  fill="none"
+                  stroke={stroke}
+                  strokeWidth={isSelected ? Math.max(sw, 2) : sw}
+                  strokeDasharray={dashArrayFor(el.strokeStyle, el.dashed)}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
               {editingElementId !== el.id && lines.length > 0 && (
                 <text
                   x={el.x + el.width / 2}
@@ -260,6 +328,7 @@ export function WhiteboardElementsLayer({
           const pts = `${cx},${el.y} ${el.x + el.width},${cy} ${cx},${el.y + el.height} ${el.x},${cy}`;
           const lines = (el.label ?? "").split("\n").filter(Boolean);
           const sw = el.strokeWidth ?? 1.45;
+          const isSketchy = el.roughness === 1;
           return (
             <g key={el.id} opacity={opacity}>
               {isSnapTarget && (
@@ -275,11 +344,22 @@ export function WhiteboardElementsLayer({
               <polygon
                 points={pts}
                 fill={fillToken(el.fill, darkMode)}
-                stroke={stroke}
+                stroke={isSketchy ? "none" : stroke}
                 strokeWidth={isSelected ? Math.max(sw, 2) : sw}
                 strokeLinejoin={el.edgeStyle === "sharp" ? "miter" : "round"}
                 strokeDasharray={dashArrayFor(el.strokeStyle, el.dashed)}
               />
+              {isSketchy && (
+                <path
+                  d={buildSketchyDiamondPath(el.x, el.y, el.width, el.height, el.id)}
+                  fill="none"
+                  stroke={stroke}
+                  strokeWidth={isSelected ? Math.max(sw, 2) : sw}
+                  strokeDasharray={dashArrayFor(el.strokeStyle, el.dashed)}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
               {editingElementId !== el.id && lines.length > 0 && (
                 <text
                   x={cx}
@@ -306,6 +386,7 @@ export function WhiteboardElementsLayer({
           const cy = el.y + el.height / 2;
           const lines = (el.label ?? "").split("\n").filter(Boolean);
           const sw = el.strokeWidth ?? 1.45;
+          const isSketchy = el.roughness === 1;
           return (
             <g key={el.id} opacity={opacity}>
               {isSnapTarget && (
@@ -327,10 +408,27 @@ export function WhiteboardElementsLayer({
                 rx={Math.max(el.width / 2, 1)}
                 ry={Math.max(el.height / 2, 1)}
                 fill={fillToken(el.fill, darkMode)}
-                stroke={stroke}
+                stroke={isSketchy ? "none" : stroke}
                 strokeWidth={isSelected ? Math.max(sw, 2) : sw}
                 strokeDasharray={dashArrayFor(el.strokeStyle)}
               />
+              {isSketchy && (
+                <path
+                  d={buildSketchyEllipsePath(
+                    cx,
+                    cy,
+                    Math.max(el.width / 2, 1),
+                    Math.max(el.height / 2, 1),
+                    el.id
+                  )}
+                  fill="none"
+                  stroke={stroke}
+                  strokeWidth={isSelected ? Math.max(sw, 2) : sw}
+                  strokeDasharray={dashArrayFor(el.strokeStyle)}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
               {editingElementId !== el.id && lines.length > 0 && (
                 <text
                   x={cx}
@@ -429,24 +527,26 @@ export function WhiteboardElementsLayer({
         }
 
         const { start, end } = resolveArrowEndpoints(el, elements);
+        const { d: routedPath, labelPos } = computeArrowPath(el, start, end);
+        const pathD =
+          el.roughness === 1 && (el.routing ?? "straight") === "straight"
+            ? buildSketchySegment(start, end, el.id, 1)
+            : routedPath;
         const markerColor = isSelected ? "cobalt" : el.stroke;
-        const midX = (start.x + end.x) / 2;
-        const midY = (start.y + end.y) / 2;
         const label = el.label?.trim();
         const labelWidth = label ? Math.max(label.length * 6.6 + 16, 62) : 0;
         const sw = el.strokeWidth ?? 1.65;
 
         return (
           <g key={el.id} opacity={opacity}>
-            <line
-              x1={start.x}
-              y1={start.y}
-              x2={end.x}
-              y2={end.y}
+            <path
+              d={pathD}
+              fill="none"
               stroke={stroke}
               strokeWidth={isSelected ? Math.max(sw, 2.2) : sw}
               strokeDasharray={dashArrayFor(el.strokeStyle, el.dashed)}
               strokeLinecap="round"
+              strokeLinejoin="round"
               markerEnd={
                 el.noArrowhead
                   ? undefined
@@ -454,7 +554,7 @@ export function WhiteboardElementsLayer({
               }
             />
             {editingElementId !== el.id && label && (
-              <g transform={`translate(${midX - labelWidth / 2}, ${midY - 11})`}>
+              <g transform={`translate(${labelPos.x - labelWidth / 2}, ${labelPos.y - 11})`}>
                 <rect
                   width={labelWidth}
                   height="22"

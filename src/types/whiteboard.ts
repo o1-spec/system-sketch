@@ -31,6 +31,8 @@ export type ElementFillColor =
 
 export type ElementStrokeStyle = "solid" | "dashed" | "dotted";
 
+export type ArrowRouting = "straight" | "elbow" | "curved";
+
 export interface Point {
   x: number;
   y: number;
@@ -62,6 +64,7 @@ interface BaseElement {
   strokeWidth?: number;
   strokeStyle?: ElementStrokeStyle;
   opacity?: number;
+  roughness?: 0 | 1;
 }
 
 export interface RectangleElement extends BaseElement {
@@ -118,6 +121,7 @@ export interface ArrowElement extends BaseElement {
   label?: string;
   dashed?: boolean;
   noArrowhead?: boolean;
+  routing?: ArrowRouting;
 }
 
 export interface FreehandElement extends BaseElement {
@@ -136,6 +140,16 @@ export interface ImageElement extends BaseElement {
   alt?: string;
 }
 
+export interface FrameElement extends BaseElement {
+  type: "frame";
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  name: string;
+  fill?: ElementFillColor;
+}
+
 export type WhiteboardElement =
   | RectangleElement
   | DiamondElement
@@ -143,7 +157,8 @@ export type WhiteboardElement =
   | TextElement
   | ArrowElement
   | FreehandElement
-  | ImageElement;
+  | ImageElement
+  | FrameElement;
 
 export interface GuidedStep {
   id: string;
