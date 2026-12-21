@@ -9,6 +9,7 @@ export type WhiteboardTool =
   | "freehand"
   | "eraser"
   | "text"
+  | "laser"
   | "frame";
 
 export type ElementStrokeColor =
@@ -125,13 +126,24 @@ export interface FreehandElement extends BaseElement {
   strokeWidth?: number;
 }
 
+export interface ImageElement extends BaseElement {
+  type: "image";
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  src: string;
+  alt?: string;
+}
+
 export type WhiteboardElement =
   | RectangleElement
   | DiamondElement
   | EllipseElement
   | TextElement
   | ArrowElement
-  | FreehandElement;
+  | FreehandElement
+  | ImageElement;
 
 export interface GuidedStep {
   id: string;

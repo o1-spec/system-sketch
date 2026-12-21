@@ -180,6 +180,10 @@ export function exportBoardToSvgString(
           .join("")}</text></g>`;
       }
 
+      if (el.type === "image") {
+        return `<g${opAttr}><image href="${escapeXml(el.src)}" x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" preserveAspectRatio="xMidYMid meet"/></g>`;
+      }
+
       if (el.type === "freehand") {
         const d = pointsToSmoothPath(el.points);
         const dash = resolveDashArray(el.strokeStyle);

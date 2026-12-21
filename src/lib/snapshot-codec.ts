@@ -407,6 +407,34 @@ export function validateSnapshot(raw: unknown): SnapshotDecodeResult {
         groupId: typeof e.groupId === "string" ? e.groupId : undefined,
         stroke: e.stroke,
       });
+    } else if (e.type === "image") {
+      if (
+        !isFiniteNum(e.x) ||
+        !isFiniteNum(e.y) ||
+        !isFiniteNum(e.width) ||
+        !isFiniteNum(e.height) ||
+        typeof e.src !== "string" ||
+        !e.src.startsWith("data:image/")
+      ) {
+        return {
+          ok: false,
+          reason: "malformed",
+          message: "An image element in this snapshot is invalid.",
+        };
+      }
+      validatedElements.push({
+        id: e.id,
+        type: "image",
+        x: e.x,
+        y: e.y,
+        width: Math.max(e.width, 16),
+        height: Math.max(e.height, 16),
+        src: e.src,
+        alt: typeof e.alt === "string" ? e.alt : undefined,
+        opacity: isFiniteNum(e.opacity) ? e.opacity : undefined,
+        groupId: typeof e.groupId === "string" ? e.groupId : undefined,
+        stroke: e.stroke,
+      });
     } else if (e.type === "freehand") {
       if (
         !Array.isArray(e.points) ||

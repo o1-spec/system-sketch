@@ -7,6 +7,7 @@ import { PRACTICE_EXERCISES } from "@/data/practice-exercises";
 import { readCurriculumSummary } from "@/lib/curriculum-engine";
 import type { CurriculumChallenge, CurriculumTier } from "@/types/curriculum";
 import { AccountMenu } from "@/components/auth/AccountMenu";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
 
 type TierFilter = "all" | CurriculumTier | "simulators";
 
@@ -271,6 +272,7 @@ export function PracticeHomeClient() {
             >
               My Boards
             </Link>
+            <ThemeToggle />
             <AccountMenu />
           </div>
         </div>

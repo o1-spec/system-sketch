@@ -385,6 +385,32 @@ export function WhiteboardElementsLayer({
           );
         }
 
+        if (el.type === "image") {
+          return (
+            <g key={el.id} opacity={opacity}>
+              <image
+                href={el.src}
+                x={el.x}
+                y={el.y}
+                width={el.width}
+                height={el.height}
+                preserveAspectRatio="xMidYMid meet"
+              />
+              {isSelected && (
+                <rect
+                  x={el.x}
+                  y={el.y}
+                  width={el.width}
+                  height={el.height}
+                  fill="none"
+                  stroke={stroke}
+                  strokeWidth={2}
+                />
+              )}
+            </g>
+          );
+        }
+
         if (el.type === "freehand") {
           const d = pointsToSmoothPath(el.points);
           return (

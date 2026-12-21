@@ -66,6 +66,12 @@ import {
   reorderElements,
   ungroupElements,
 } from "@/lib/whiteboard-selection-ops";
+import {
+  applyTheme,
+  readStoredDarkTheme,
+  THEME_CHANGE_EVENT,
+} from "@/components/ui/ThemeToggle";
+import { BoardSwitcherSidebar } from "./BoardSwitcherSidebar";
 import { MermaidImportDialog } from "./MermaidImportDialog";
 import { ShareBoardDialog, type CloudPublishProps } from "./ShareBoardDialog";
 import { useWhiteboardHistory, type BoardState } from "./useWhiteboardHistory";
@@ -132,6 +138,9 @@ type InteractionState =
   | {
       kind: "frame";
       startWorld: Point;
+    }
+  | {
+      kind: "laser";
     };
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -184,6 +193,7 @@ const TOOL_ITEMS: { id: WhiteboardTool; label: string; shortcut: string }[] = [
   { id: "freehand", label: "Draw", shortcut: "P" },
   { id: "eraser", label: "Eraser", shortcut: "E" },
   { id: "text", label: "Text", shortcut: "T" },
+  { id: "laser", label: "Laser", shortcut: "K" },
 ];
 
 const STROKE_PALETTE: { id: ElementStrokeColor; label: string; bg: string }[] = [
@@ -215,8 +225,6 @@ const FILL_PALETTE: {
   { id: "coral-tint", label: "Coral tint", bg: "bg-[#FEF2F2]" },
   { id: "none", label: "Transparent", bg: "bg-transparent" },
 ];
-
-const WB_DARK_KEY = "ss_wb_dark_v1";
 
 function ToolIcon({ tool }: { tool: WhiteboardTool }) {
   switch (tool) {
@@ -280,6 +288,13 @@ function ToolIcon({ tool }: { tool: WhiteboardTool }) {
       return (
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" className="h-3.5 w-3.5" aria-hidden="true">
           <path d="M3.5 3.5H12.5M8 3.5V13M6 13H10" />
+        </svg>
+      );
+    case "laser":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" className="h-3.5 w-3.5" aria-hidden="true">
+          <circle cx="8" cy="8" r="2" fill="currentColor" />
+          <path d="M8 2V4.5M8 11.5V14M2 8H4.5M11.5 8H14M3.8 3.8L5.5 5.5M10.5 10.5L12.2 12.2M12.2 3.8L10.5 5.5M5.5 10.5L3.8 12.2" />
         </svg>
       );
     case "frame":
@@ -369,37 +384,56 @@ export function WhiteboardEditor({
     right: number;
   } | null>(null);
   const [mermaidOpen, setMermaidOpen] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const [toolLocked, setToolLocked] = useState(false);
   const [darkCanvas, setDarkCanvas] = useState(false);
+  const [laserTrail, setLaserTrail] = useState<{ x: number; y: number; t: number }[]>([]);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const raf = window.requestAnimationFrame(() => {
-      try {
-        const isDark = window.localStorage.getItem(WB_DARK_KEY) === "1";
-        if (isDark) {
-          setDarkCanvas(true);
-          document.documentElement.dataset.theme = "dark";
-        }
-      } catch {
-        return;
+      const isDark = readStoredDarkTheme();
+      if (isDark) {
+        setDarkCanvas(true);
+        document.documentElement.dataset.theme = "dark";
       }
     });
-    return () => window.cancelAnimationFrame(raf);
+    function onThemeChange(e: Event) {
+      const custom = e as CustomEvent<{ dark?: boolean }>;
+      if (typeof custom.detail?.dark === "boolean") {
+        setDarkCanvas(custom.detail.dark);
+      }
+    }
+    window.addEventListener(THEME_CHANGE_EVENT, onThemeChange);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener(THEME_CHANGE_EVENT, onThemeChange);
+    };
   }, []);
 
   const toggleDarkCanvas = useCallback(() => {
     setDarkCanvas((prev) => {
       const next = !prev;
-      try {
-        window.localStorage.setItem(WB_DARK_KEY, next ? "1" : "0");
-      } catch {
-        document.documentElement.dataset.theme = next ? "dark" : "light";
-        return next;
-      }
-      document.documentElement.dataset.theme = next ? "dark" : "light";
+      applyTheme(next);
       return next;
     });
   }, []);
+
+  useEffect(() => {
+    if (laserTrail.length === 0) return;
+    let rafId = 0;
+    function prune() {
+      const cutoff = performance.now() - 850;
+      setLaserTrail((prev) => {
+        const next = prev.filter((p) => p.t >= cutoff);
+        return next.length === prev.length ? prev : next;
+      });
+      rafId = window.requestAnimationFrame(prune);
+    }
+    rafId = window.requestAnimationFrame(prune);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [laserTrail.length]);
+
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -1333,6 +1367,92 @@ export function WhiteboardEditor({
     [commit]
   );
 
+  const insertImageFromFile = useCallback(
+    (file: File) => {
+      if (!file.type.startsWith("image/")) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const rawUrl = typeof reader.result === "string" ? reader.result : null;
+        if (!rawUrl) return;
+        const img = new Image();
+        img.onload = () => {
+          const maxStore = 1200;
+          const scaleStore = Math.min(
+            1,
+            maxStore / Math.max(img.naturalWidth || 1, img.naturalHeight || 1)
+          );
+          const sw = Math.max(1, Math.round(img.naturalWidth * scaleStore));
+          const sh = Math.max(1, Math.round(img.naturalHeight * scaleStore));
+          let finalSrc = rawUrl;
+          try {
+            const canvas = document.createElement("canvas");
+            canvas.width = sw;
+            canvas.height = sh;
+            const ctx = canvas.getContext("2d");
+            if (ctx) {
+              ctx.drawImage(img, 0, 0, sw, sh);
+              finalSrc = canvas.toDataURL("image/webp", 0.86);
+            }
+          } catch {
+            finalSrc = rawUrl;
+          }
+
+          const maxDisplay = 420;
+          const displayScale = Math.min(1, maxDisplay / Math.max(sw, sh));
+          const w = Math.max(80, Math.round(sw * displayScale));
+          const h = Math.max(60, Math.round(sh * displayScale));
+          const cam = cameraRef.current;
+          const rect = canvasRef.current?.getBoundingClientRect();
+          const cx = rect ? (rect.width / 2 - cam.x) / cam.zoom : 320;
+          const cy = rect ? (rect.height / 2 - cam.y) / cam.zoom : 200;
+          const id = createId("img");
+          const newImg: WhiteboardElement = {
+            id,
+            type: "image",
+            x: Math.round(cx - w / 2),
+            y: Math.round(cy - h / 2),
+            width: w,
+            height: h,
+            src: finalSrc,
+            alt: file.name || "Pasted image",
+            stroke: "ink",
+          };
+          commit((prev) => ({
+            ...prev,
+            elements: [...prev.elements, newImg],
+          }));
+          setSelectedIds(new Set([id]));
+          setTool("select");
+          setToastMessage("Inserted image");
+        };
+        img.src = rawUrl;
+      };
+      reader.readAsDataURL(file);
+    },
+    [commit]
+  );
+
+  useEffect(() => {
+    function onPaste(event: ClipboardEvent) {
+      if (isPreviewing || shareOpen || mermaidOpen) return;
+      if (isEditableTarget(event.target)) return;
+      const items = event.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith("image/")) {
+          const file = item.getAsFile();
+          if (file) {
+            event.preventDefault();
+            insertImageFromFile(file);
+            return;
+          }
+        }
+      }
+    }
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [isPreviewing, shareOpen, mermaidOpen, insertImageFromFile]);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.code === "Space" && !isEditableTarget(event.target)) {
@@ -1403,6 +1523,7 @@ export function WhiteboardEditor({
         else if (key === "p") setTool("freehand");
         else if (key === "e") setTool("eraser");
         else if (key === "t") setTool("text");
+        else if (key === "k") setTool("laser");
       }
     };
 
@@ -1586,6 +1707,12 @@ export function WhiteboardEditor({
       const world = screenToWorld(event.clientX, event.clientY);
       const effectiveTool: WhiteboardTool =
         event.button === 1 || spacePressed ? "pan" : tool;
+
+      if (effectiveTool === "laser") {
+        setLaserTrail([{ x: world.x, y: world.y, t: performance.now() }]);
+        interactionRef.current = { kind: "laser" };
+        return;
+      }
 
       if (effectiveTool === "pan") {
         interactionRef.current = {
@@ -1854,6 +1981,14 @@ export function WhiteboardEditor({
       const state = interactionRef.current;
       if (state.kind === "none") return;
 
+      if (state.kind === "laser") {
+        setLaserTrail((prev) => [
+          ...prev.slice(-48),
+          { x: world.x, y: world.y, t: performance.now() },
+        ]);
+        return;
+      }
+
       if (state.kind === "pan") {
         const dx = event.clientX - state.startClient.x;
         const dy = event.clientY - state.startClient.y;
@@ -1976,7 +2111,8 @@ export function WhiteboardEditor({
               el.type === "rectangle" ||
               el.type === "diamond" ||
               el.type === "ellipse" ||
-              el.type === "text"
+              el.type === "text" ||
+              el.type === "image"
             ) {
               return { ...el, x: el.x + dx, y: el.y + dy };
             }
@@ -2021,7 +2157,13 @@ export function WhiteboardEditor({
           ...state.baseBoard,
           elements: state.baseBoard.elements.map((el) => {
             if (el.id !== state.elementId) return el;
-            if (el.type === "rectangle" || el.type === "ellipse" || el.type === "text") {
+            if (
+              el.type === "rectangle" ||
+              el.type === "diamond" ||
+              el.type === "ellipse" ||
+              el.type === "text" ||
+              el.type === "image"
+            ) {
               return { ...el, x: x1, y: y1, width: nextW, height: nextH };
             }
             if (el.type === "freehand") {
@@ -2540,6 +2682,24 @@ export function WhiteboardEditor({
 
       <header className="z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-rule bg-paper/95 px-2.5 py-2 sm:px-4">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:flex-none sm:gap-2">
+          <button
+            type="button"
+            onClick={() => setSwitcherOpen((o) => !o)}
+            aria-pressed={switcherOpen}
+            aria-label="Toggle boards and folders sidebar"
+            title="Switch boards & folders"
+            className={`inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-sm border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt ${
+              switcherOpen
+                ? "border-cobalt bg-cobalt-tint text-cobalt"
+                : "border-rule-strong bg-sheet text-ink-muted hover:border-ink hover:text-ink"
+            }`}
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+              <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+              <path d="M6 2.5V13.5" />
+            </svg>
+          </button>
+
           <Link
             href="/boards"
             aria-label="Back to My Boards"
@@ -2972,6 +3132,15 @@ export function WhiteboardEditor({
       )}
 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {!isPreviewing && (
+          <BoardSwitcherSidebar
+            open={switcherOpen}
+            currentBoardId={boardId}
+            storageMode={storageMode}
+            isSignedIn={isSignedIn}
+            onClose={() => setSwitcherOpen(false)}
+          />
+        )}
 
         <div ref={canvasRef} className="relative min-w-0 flex-1 overflow-hidden bg-sheet">
           <svg
@@ -3023,6 +3192,51 @@ export function WhiteboardEditor({
                 activeFocusRect={displayedFocusRect}
                 activeStepBadge={displayedStepBadge}
               />
+
+              {laserTrail.length > 0 && (
+                <g className="pointer-events-none">
+                  {laserTrail.map((pt, idx) => {
+                    if (idx === 0) return null;
+                    const prev = laserTrail[idx - 1];
+                    const ratio = idx / laserTrail.length;
+                    return (
+                      <line
+                        key={`${pt.t}-${idx}`}
+                        x1={prev.x}
+                        y1={prev.y}
+                        x2={pt.x}
+                        y2={pt.y}
+                        stroke="#EF4444"
+                        strokeWidth={Math.max(1.5, ratio * 5.5)}
+                        strokeLinecap="round"
+                        strokeOpacity={ratio * 0.85}
+                      />
+                    );
+                  })}
+                  {(() => {
+                    const tip = laserTrail[laserTrail.length - 1];
+                    return (
+                      <g>
+                        <circle
+                          cx={tip.x}
+                          cy={tip.y}
+                          r={10}
+                          fill="#EF4444"
+                          fillOpacity={0.22}
+                        />
+                        <circle
+                          cx={tip.x}
+                          cy={tip.y}
+                          r={4}
+                          fill="#EF4444"
+                          stroke="#FFFFFF"
+                          strokeWidth={1.2}
+                        />
+                      </g>
+                    );
+                  })()}
+                </g>
+              )}
 
               {!isPreviewing && eraserTrail.length > 0 && (
                 <g pointerEvents="none">
@@ -4037,6 +4251,18 @@ export function WhiteboardEditor({
               <span>From Mermaid</span>
               <span className="font-mono text-[10px] text-ink-subtle">{"{}"}</span>
             </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setInsertMenuPos(null);
+                imageInputRef.current?.click();
+              }}
+              className="flex w-full cursor-pointer items-center justify-between rounded-xs px-2.5 py-1.5 text-left text-xs text-ink hover:bg-paper hover:text-cobalt"
+            >
+              <span>From Image</span>
+              <span className="font-mono text-[10px] text-ink-subtle">img</span>
+            </button>
             <div className="my-1 h-px bg-rule" />
             <button
               type="button"
@@ -4071,6 +4297,18 @@ export function WhiteboardEditor({
           </div>
         </>
       )}
+
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) insertImageFromFile(file);
+          e.target.value = "";
+        }}
+      />
 
       <MermaidImportDialog
         open={mermaidOpen}

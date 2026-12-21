@@ -86,7 +86,8 @@ export function duplicateElements(
       el.type === "rectangle" ||
       el.type === "diamond" ||
       el.type === "ellipse" ||
-      el.type === "text"
+      el.type === "text" ||
+      el.type === "image"
     ) {
       return {
         ...el,

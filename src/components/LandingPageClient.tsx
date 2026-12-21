@@ -8,6 +8,7 @@ import {
   GuidedBoardDemo,
   type GuidedBoardDemoHandle,
 } from "@/components/whiteboard/GuidedBoardDemo";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
 
 export function LandingPageClient() {
   const demoRef = useRef<GuidedBoardDemoHandle | null>(null);
@@ -88,6 +89,7 @@ export function LandingPageClient() {
               →
             </span>
           </Link>
+          <ThemeToggle />
         </div>
       </header>
 

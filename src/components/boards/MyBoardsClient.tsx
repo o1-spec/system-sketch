@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion, useReducedMotion } from "motion/react";
 import { AccountMenu } from "@/components/auth/AccountMenu";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ToastBanner } from "@/components/ui/ToastBanner";
 import { STARTER_BOARDS, type StarterBoardTemplate } from "@/data/starter-boards";
@@ -522,6 +523,7 @@ export function MyBoardsClient() {
               <span>New board</span>
             </button>
 
+            <ThemeToggle />
             <AccountMenu onSignedOut={handleSignedOutCleanup} />
           </div>
         </div>

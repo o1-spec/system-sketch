@@ -73,8 +73,16 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      suppressHydrationWarning
       className={`${bricolage.variable} ${geist.variable} ${ibmPlexMono.variable} h-full antialiased`}
     >
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{if(localStorage.getItem("ss_wb_dark_v1")==="1"){document.documentElement.dataset.theme="dark";}}catch(e){}`,
+          }}
+        />
+      </head>
       <body className="min-h-full bg-paper text-ink font-sans selection:bg-cobalt/15 selection:text-cobalt">
         {children}
       </body>
