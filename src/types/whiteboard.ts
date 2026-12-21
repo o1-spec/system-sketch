@@ -39,6 +39,7 @@ export interface ArrowBinding {
 interface BaseElement {
   id: string;
   stroke: ElementStrokeColor;
+  groupId?: string;
 }
 
 export interface RectangleElement extends BaseElement {
@@ -80,6 +81,7 @@ export interface ArrowElement extends BaseElement {
   startBinding?: ArrowBinding | null;
   endBinding?: ArrowBinding | null;
   label?: string;
+  dashed?: boolean;
 }
 
 export interface FreehandElement extends BaseElement {

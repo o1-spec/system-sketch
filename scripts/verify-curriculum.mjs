@@ -34,6 +34,8 @@ fs.writeFileSync(
       path.join(root, "src/data/curriculum-*.ts"),
       path.join(root, "src/data/practice-exercises*.ts"),
       path.join(root, "src/lib/whiteboard-geometry.ts"),
+      path.join(root, "src/lib/whiteboard-selection-ops.ts"),
+      path.join(root, "src/lib/mermaid-to-whiteboard.ts"),
       path.join(root, "src/lib/boards-storage.ts"),
       path.join(root, "src/lib/curriculum-board-sync.ts"),
       path.join(root, "src/lib/curriculum-incident-runner.ts"),
@@ -77,6 +79,15 @@ const { runBoardIncidentSimulation } = require(
 const { getBoard, saveBoard } = require(
   path.join(outDir, "lib/boards-storage.js")
 );
+const { parseMermaidFlowchart } = require(
+  path.join(outDir, "lib/mermaid-to-whiteboard.js")
+);
+const {
+  duplicateElements,
+  expandSelectionWithGroups,
+  groupElements,
+  ungroupElements,
+} = require(path.join(outDir, "lib/whiteboard-selection-ops.js"));
 const { runPracticeSimulation } = require(
   path.join(outDir, "lib/practice-simulator.js")
 );
@@ -300,6 +311,101 @@ const anSalted = runBoardIncidentSimulation(analyticsCh, {
   ],
 });
 assert(anSalted.outcome === "passed", `Salted hot partition should pass, got ${anSalted.outcome}`);
+
+const paymentMermaid = `flowchart TB
+  Customer["Customer app"]
+  PSP["External payment provider"]
+  subgraph App["Food delivery platform"]
+    API["Checkout and status API"]
+    Pay["Payment service"]
+    Intake["Webhook intake"]
+    DB["Payment DB: attempts, inbox, outbox"]
+    Worker["Payment worker"]
+    Reconcile["Reconciliation job"]
+    Orders["Order Service and order store"]
+  end
+  Customer -->|"Create checkout / read status"| API
+  API --> Pay
+  Pay -->|"Create provider session"| PSP
+  Pay -->|"Save attempt"| DB
+  PSP -.->|"Deliver event"| Intake
+  Intake -->|"Persist verified event"| DB
+  DB -.->|"Read inbox and dispatch outbox"| Worker
+  Worker -.->|"Apply idempotent paid transition"| Orders
+  Reconcile -->|"Query payment status"| PSP
+  Reconcile -->|"Record reconciliation result"| DB`;
+
+const existingBoardEls = [
+  { id: "existing-1", type: "rectangle", x: 40, y: 40, width: 140, height: 64, label: "Existing Note", stroke: "ink", fill: "sheet" },
+];
+const payParsed = parseMermaidFlowchart(paymentMermaid, existingBoardEls);
+assert(payParsed.ok, `Payment Mermaid should parse: ${payParsed.ok ? "" : payParsed.error}`);
+if (payParsed.ok) {
+  assert(payParsed.stats.nodes === 9, `Payment expected 9 nodes, got ${payParsed.stats.nodes}`);
+  assert(payParsed.stats.edges === 10, `Payment expected 10 edges, got ${payParsed.stats.edges}`);
+  assert(payParsed.stats.subgraphs === 1, `Payment expected 1 subgraph, got ${payParsed.stats.subgraphs}`);
+  const dashedArrows = payParsed.elements.filter((e) => e.type === "arrow" && e.dashed);
+  assert(dashedArrows.length === 3, `Payment expected 3 dashed arrows, got ${dashedArrows.length}`);
+  const minImportedX = Math.min(...payParsed.elements.filter((e) => e.type !== "arrow").map((e) => e.x));
+  assert(minImportedX > 180, "Imported diagram should be offset clear of existing board content");
+}
+
+const searchMermaid = `flowchart TB
+  N1["Chat clients"]
+  N2["Search clients"]
+  subgraph System["System boundary"]
+    N3["Message API"]
+    N4["Message store and outbox"]
+    N5["Index queue"]
+    N6["Destination batcher"]
+    N7["Index workers"]
+    N8["Search shards"]
+    N9["Search API"]
+  end
+  N1 -->|"Send message"| N3
+  N3 -->|"Commit message and outbox"| N4
+  N4 -.->|"Publish index job"| N5
+  N5 -.->|"Group by destination"| N6
+  N6 -.->|"Send isolated batch"| N7
+  N7 -->|"Upsert message IDs"| N8
+  N2 -->|"Query messages"| N9
+  N9 -->|"Read shards"| N8`;
+
+const searchParsed = parseMermaidFlowchart(searchMermaid, existingBoardEls);
+assert(searchParsed.ok, `Message Search Mermaid should parse: ${searchParsed.ok ? "" : searchParsed.error}`);
+if (searchParsed.ok) {
+  assert(searchParsed.stats.nodes === 9, `Message Search expected 9 nodes, got ${searchParsed.stats.nodes}`);
+  assert(searchParsed.stats.edges === 8, `Message Search expected 8 edges, got ${searchParsed.stats.edges}`);
+  assert(searchParsed.stats.subgraphs === 1, `Message Search expected 1 subgraph, got ${searchParsed.stats.subgraphs}`);
+}
+
+const badSeq = parseMermaidFlowchart("sequenceDiagram\n  A->>B: hi");
+assert(!badSeq.ok && badSeq.error.includes("flowcharts"), "Unsupported sequenceDiagram should return clear error");
+const badUnclosed = parseMermaidFlowchart("flowchart LR\n  subgraph S[Box]\n    A --> B");
+assert(!badUnclosed.ok && badUnclosed.error.includes("end"), "Unclosed subgraph should return clear error");
+
+if (searchParsed.ok) {
+  const allIds = new Set(searchParsed.elements.map((e) => e.id));
+  const grouped = groupElements(searchParsed.elements, allIds);
+  assert(Boolean(grouped.groupId), "Group should assign a groupId");
+  const singleSeed = new Set([searchParsed.elements[0].id]);
+  const expanded = expandSelectionWithGroups(grouped.nextElements, singleSeed);
+  assert(expanded.size === searchParsed.elements.length, "Selecting one member of group should expand to all members");
+
+  const dup = duplicateElements(grouped.nextElements, expanded);
+  assert(dup.newSelectedIds.size === searchParsed.elements.length, "Duplicate should clone all selected elements");
+  const dupArrows = dup.nextElements.filter((e) => dup.newSelectedIds.has(e.id) && e.type === "arrow");
+  assert(dupArrows.length === 8, "Duplicate should clone all 8 arrows");
+  for (const a of dupArrows) {
+    assert(
+      a.startBinding && dup.newSelectedIds.has(a.startBinding.elementId) &&
+      a.endBinding && dup.newSelectedIds.has(a.endBinding.elementId),
+      "Duplicated arrows must bind to duplicated node copies, not originals"
+    );
+  }
+  const ungrouped = ungroupElements(dup.nextElements, dup.newSelectedIds);
+  assert(ungrouped.filter((e) => dup.newSelectedIds.has(e.id) && e.groupId).length === 0, "Ungroup should clear groupId on selection");
+}
 
 fs.rmSync(outDir, { recursive: true, force: true });
 

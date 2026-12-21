@@ -373,6 +373,7 @@ export function validateSnapshot(raw: unknown): SnapshotDecodeResult {
         startBinding: e.startBinding ?? null,
         endBinding: e.endBinding ?? null,
         label: e.label,
+        dashed: typeof e.dashed === "boolean" ? e.dashed : undefined,
         stroke: e.stroke,
       });
     } else if (e.type === "freehand") {

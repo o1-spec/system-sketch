@@ -55,6 +55,13 @@ import {
 import { AccountMenu } from "@/components/auth/AccountMenu";
 import { ToastBanner } from "@/components/ui/ToastBanner";
 import { BoardReader } from "./BoardReader";
+import {
+  duplicateElements,
+  expandSelectionWithGroups,
+  groupElements,
+  ungroupElements,
+} from "@/lib/whiteboard-selection-ops";
+import { MermaidImportDialog } from "./MermaidImportDialog";
 import { ShareBoardDialog, type CloudPublishProps } from "./ShareBoardDialog";
 import { useWhiteboardHistory, type BoardState } from "./useWhiteboardHistory";
 
@@ -306,6 +313,11 @@ export function WhiteboardEditor({
   } | null>(null);
   const [reframingStepId, setReframingStepId] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(initialOpenPublish);
+  const [insertMenuPos, setInsertMenuPos] = useState<{
+    top: number;
+    right: number;
+  } | null>(null);
+  const [mermaidOpen, setMermaidOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -1159,6 +1171,69 @@ export function WhiteboardEditor({
     setIsPreviewing(false);
   }, [commit]);
 
+  const duplicateSelected = useCallback(() => {
+    if (selectedIds.size === 0) return;
+    const expanded = expandSelectionWithGroups(boardRef.current.elements, selectedIds);
+    const { nextElements, newSelectedIds } = duplicateElements(
+      boardRef.current.elements,
+      expanded
+    );
+    commit((prev) => ({ ...prev, elements: nextElements }));
+    setSelectedIds(newSelectedIds);
+    setToastMessage(
+      newSelectedIds.size === 1
+        ? "Duplicated object"
+        : `Duplicated ${newSelectedIds.size} objects`
+    );
+  }, [selectedIds, commit]);
+
+  const groupSelected = useCallback(() => {
+    if (selectedIds.size < 2) return;
+    const { nextElements, groupId } = groupElements(
+      boardRef.current.elements,
+      selectedIds
+    );
+    if (!groupId) return;
+    commit((prev) => ({ ...prev, elements: nextElements }));
+    setToastMessage(`Grouped ${selectedIds.size} objects`);
+  }, [selectedIds, commit]);
+
+  const ungroupSelected = useCallback(() => {
+    if (selectedIds.size === 0) return;
+    const nextElements = ungroupElements(boardRef.current.elements, selectedIds);
+    commit((prev) => ({ ...prev, elements: nextElements }));
+    setToastMessage("Ungrouped selection");
+  }, [selectedIds, commit]);
+
+  const handleInsertMermaidElements = useCallback(
+    (imported: WhiteboardElement[]) => {
+      if (imported.length === 0) return;
+      commit((prev) => ({
+        ...prev,
+        elements: [...prev.elements, ...imported],
+      }));
+      const importedIds = new Set(imported.map((el) => el.id));
+      setSelectedIds(importedIds);
+      setTool("select");
+      setActiveAuthorStepId(null);
+      const bounds = getSelectionBounds(imported, imported);
+      if (bounds && canvasRef.current) {
+        const rect = canvasRef.current.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          const targetCam = computeCameraForRect(
+            bounds,
+            rect.width,
+            rect.height,
+            72
+          );
+          setCamera(targetCam);
+        }
+      }
+      setToastMessage(`Inserted ${imported.length} elements from Mermaid`);
+    },
+    [commit]
+  );
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.code === "Space" && !isEditableTarget(event.target)) {
@@ -1167,7 +1242,7 @@ export function WhiteboardEditor({
         return;
       }
 
-      if (isPreviewing || shareOpen) {
+      if (isPreviewing || shareOpen || mermaidOpen) {
         return;
       }
 
@@ -1187,6 +1262,21 @@ export function WhiteboardEditor({
         redo();
         return;
       }
+      if (mod && event.key.toLowerCase() === "d") {
+        event.preventDefault();
+        duplicateSelected();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "g" && !event.shiftKey) {
+        event.preventDefault();
+        groupSelected();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "g" && event.shiftKey) {
+        event.preventDefault();
+        ungroupSelected();
+        return;
+      }
 
       if (event.key === "Backspace" || event.key === "Delete") {
         event.preventDefault();
@@ -1197,6 +1287,7 @@ export function WhiteboardEditor({
       if (event.key === "Escape") {
         setSelectedIds(new Set());
         setDraftFrameRect(null);
+        setInsertMenuPos(null);
         setTool("select");
         return;
       }
@@ -1229,9 +1320,13 @@ export function WhiteboardEditor({
   }, [
     isPreviewing,
     shareOpen,
+    mermaidOpen,
     undo,
     redo,
     deleteSelected,
+    duplicateSelected,
+    groupSelected,
+    ungroupSelected,
   ]);
 
   const measureTextBox = useCallback(
@@ -1542,10 +1637,20 @@ export function WhiteboardEditor({
           nextSelected = new Set(selectedIds);
           if (nextSelected.has(hit.id)) nextSelected.delete(hit.id);
           else nextSelected.add(hit.id);
+          nextSelected = expandSelectionWithGroups(
+            boardRef.current.elements,
+            nextSelected
+          );
         } else if (selectedIds.has(hit.id)) {
-          nextSelected = new Set(selectedIds);
+          nextSelected = expandSelectionWithGroups(
+            boardRef.current.elements,
+            new Set(selectedIds)
+          );
         } else {
-          nextSelected = new Set([hit.id]);
+          nextSelected = expandSelectionWithGroups(
+            boardRef.current.elements,
+            new Set([hit.id])
+          );
         }
         setSelectedIds(nextSelected);
         setActiveAuthorStepId(null);
@@ -2385,6 +2490,33 @@ export function WhiteboardEditor({
                 </button>
               ))}
             </div>
+
+            <div className="shrink-0 pl-1">
+              <button
+                type="button"
+                onClick={(e) => {
+                  if (insertMenuPos) {
+                    setInsertMenuPos(null);
+                  } else {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    setInsertMenuPos({
+                      top: rect.bottom + 6,
+                      right: Math.max(12, window.innerWidth - rect.right),
+                    });
+                  }
+                }}
+                aria-expanded={insertMenuPos !== null}
+                aria-haspopup="menu"
+                className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-sm border px-2 font-mono text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt ${
+                  insertMenuPos !== null
+                    ? "border-cobalt bg-cobalt-tint text-cobalt"
+                    : "border-rule-strong bg-sheet text-ink hover:border-ink"
+                }`}
+              >
+                <span>Insert</span>
+                <span aria-hidden="true" className="text-[9px]">▾</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -2998,6 +3130,14 @@ export function WhiteboardEditor({
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
+                          onClick={duplicateSelected}
+                          title="Duplicate (Cmd/Ctrl+D)"
+                          className="cursor-pointer rounded-xs px-1.5 py-0.5 text-[11px] font-medium text-ink-muted hover:bg-paper hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+                        >
+                          Duplicate
+                        </button>
+                        <button
+                          type="button"
                           onClick={deleteSelected}
                           className="cursor-pointer rounded-xs px-1.5 py-0.5 text-[11px] font-medium text-ink-muted hover:bg-ink hover:text-sheet focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
                         >
@@ -3159,6 +3299,35 @@ export function WhiteboardEditor({
                       >
                         Delete
                       </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={duplicateSelected}
+                        title="Duplicate (Cmd/Ctrl+D)"
+                        className="cursor-pointer rounded-sm border border-rule-strong bg-sheet py-1 font-mono text-[11px] text-ink hover:border-cobalt hover:text-cobalt"
+                      >
+                        Duplicate
+                      </button>
+                      {selectedElements.some((el) => Boolean(el.groupId)) ? (
+                        <button
+                          type="button"
+                          onClick={ungroupSelected}
+                          title="Ungroup (Cmd/Ctrl+Shift+G)"
+                          className="cursor-pointer rounded-sm border border-rule-strong bg-sheet py-1 font-mono text-[11px] text-ink hover:border-cobalt hover:text-cobalt"
+                        >
+                          Ungroup
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={groupSelected}
+                          title="Group (Cmd/Ctrl+G)"
+                          className="cursor-pointer rounded-sm border border-rule-strong bg-sheet py-1 font-mono text-[11px] text-ink hover:border-cobalt hover:text-cobalt"
+                        >
+                          Group
+                        </button>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -3496,6 +3665,41 @@ export function WhiteboardEditor({
           </aside>
         )}
       </div>
+      {insertMenuPos && (
+        <>
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 z-40"
+            onClick={() => setInsertMenuPos(null)}
+          />
+          <div
+            role="menu"
+            style={{ top: insertMenuPos.top, right: insertMenuPos.right }}
+            className="fixed z-50 w-44 rounded-md border border-rule-strong bg-sheet p-1 shadow-md"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setInsertMenuPos(null);
+                setMermaidOpen(true);
+              }}
+              className="flex w-full cursor-pointer items-center justify-between rounded-xs px-2.5 py-1.5 text-left text-xs text-ink hover:bg-paper hover:text-cobalt"
+            >
+              <span>From Mermaid</span>
+              <span className="font-mono text-[10px] text-ink-subtle">{"{}"}</span>
+            </button>
+          </div>
+        </>
+      )}
+
+      <MermaidImportDialog
+        open={mermaidOpen}
+        existingElements={board.elements}
+        onClose={() => setMermaidOpen(false)}
+        onInsert={handleInsertMermaidElements}
+      />
+
       <ShareBoardDialog
         open={shareOpen}
         boardTitle={boardTitle}

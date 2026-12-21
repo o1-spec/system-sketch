@@ -316,6 +316,7 @@ export function WhiteboardElementsLayer({
               y2={end.y}
               stroke={stroke}
               strokeWidth={isSelected ? 2.2 : 1.65}
+              strokeDasharray={el.dashed ? "6 4" : undefined}
               strokeLinecap="round"
               markerEnd={`url(#${idPrefix}-arrow-${markerColor})`}
             />
