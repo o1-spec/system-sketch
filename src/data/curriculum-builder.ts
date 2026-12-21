@@ -65,40 +65,50 @@ export function buildCurriculumChallenge(
     (e) => starterNodeIds.has(e.from) && starterNodeIds.has(e.to)
   );
 
+  const primaryOwner = spec.contracts.dataOwners[0] ?? `${spec.shortTitle} core service`;
+  const primaryInvariant = spec.contracts.invariants[0] ?? `${spec.title} consistency invariant`;
+  const primaryEndpoint = spec.contracts.endpoints[0];
+  const criticalAlerts = spec.incident.alertOptions
+    .filter((a) => a.critical)
+    .map((a) => a.label);
+  const boundaryQA =
+    spec.clarifyingQAs.find((q) => q.category === "boundary") ??
+    spec.clarifyingQAs[spec.clarifyingQAs.length - 1];
+  const nfrQA =
+    spec.clarifyingQAs.find((q) => q.category === "non-functional") ??
+    spec.clarifyingQAs[0];
+
   const chapters: CurriculumChapterContent[] = [
     {
       number: 1,
       shortTitle: "Scope",
       title: "Scope and clarify",
       mockMinutes: 5,
-      learnerTask:
-        "Ask the interviewer clarifying questions to uncover hidden constraints, then record functional requirements, non-functional goals, and explicit out-of-scope boundaries.",
+      learnerTask: `Ask the interviewer clarifying questions for ${spec.title} to uncover hidden constraints, then record functional requirements, non-functional goals, and explicit out-of-scope boundaries.`,
       evidenceSaved: "Requirements, assumptions, and system boundary",
       definitions: spec.definitions.slice(0, 2),
       hints: [
-        "Start by asking who initiates the primary action and what durability or freshness guarantee users expect.",
-        "Explicitly state what is out of scope so your architecture stays focused on the core invariant.",
+        `Probe the key non-functional constraint: ${nfrQA?.question ?? "What latency or durability guarantee is required?"}`,
+        `Draw a crisp boundary around scope: ${boundaryQA?.requirementUnlocked ?? "Explicitly defer secondary features."}`,
       ],
       referenceAnswer: spec.clarifyingQAs
         .map((qa) => `${qa.question} → ${qa.requirementUnlocked}`)
         .join(" "),
-      whyItWorks:
-        "Clarifying ownership and invariants upfront prevents over-engineering secondary features while missing the primary failure mode.",
-      whenSimplerIsValid:
-        "If traffic is low and single-region downtime is acceptable, you can defer multi-region failover and complex caching until load justifies it.",
+      whyItWorks: `Locking down ${nfrQA?.requirementUnlocked ?? spec.skill} before drawing components ensures ${spec.title} protects its primary invariant (${primaryInvariant}) instead of over-building deferred features.`,
+      whenSimplerIsValid: spec.whenSimplerIsValid,
       acceptableAlternatives: [
-        "Tightening or relaxing consistency windows is acceptable as long as you state the user-visible trade-off explicitly.",
+        `In ${spec.title}, tightening or relaxing the boundary (${boundaryQA?.requirementUnlocked ?? "initial scope"}) is valid when you state the exact user-visible trade-off.`,
+        ...spec.acceptableAlternatives.slice(0, 1),
       ],
-      advancedFollowUp: `In ${spec.title}, which non-functional requirement would change your storage engine choice first if it tightened by 10×?`,
-      advancedModelAnswer:
-        "Tightening durability or strict consistency by 10× shifts you toward synchronous consensus/transactions and stronger fencing; tightening read latency shifts you toward edge/in-memory read projections.",
+      advancedFollowUp: `In ${spec.title}, how would your boundary or consistency model shift if "${nfrQA?.requirementUnlocked ?? primaryInvariant}" became 10× stricter?`,
+      advancedModelAnswer: `Enforcing "${primaryInvariant}" at 10× stricter latency or consistency forces tighter coordination on ${primaryOwner} and shifts the design toward ${spec.whyItWorks}`,
     },
     {
       number: 2,
       shortTitle: "Quantify",
       title: "Estimate scale",
       mockMinutes: 4,
-      learnerTask: `Work through the illustrative exercise inputs (${spec.workload.inputsSummary.join("; ")}) with units, distinguish average from peak, and state one design decision the numbers change.`,
+      learnerTask: `Work through the illustrative exercise inputs (${spec.workload.inputsSummary.join("; ")}) with units, calculate ${spec.workload.primaryMetricLabel} and ${spec.workload.peakMetricLabel}, and state which architecture choice the numbers force.`,
       evidenceSaved: "Calculations and one resulting design decision",
       definitions: [
         {
@@ -107,22 +117,18 @@ export function buildCurriculumChallenge(
             "A synthetic workload number used to reason about bottlenecks—never a company's published production metric.",
         },
         {
-          term: "Peak-to-Average Ratio",
-          meaning:
-            "Multiplier capturing bursty real-world traffic (premieres, dinner rush, flash drops) that actually determines capacity.",
+          term: spec.workload.peakMetricLabel,
+          meaning: `Peak sizing target (~${spec.workload.peakExpected} ${spec.workload.peakUnit}) that governs capacity and backpressure in ${spec.title}.`,
         },
       ],
       hints: spec.workload.arithmeticSteps,
       referenceAnswer: `${spec.workload.arithmeticSteps.join(" ")} Design impact: ${spec.workload.designImpact}`,
-      whyItWorks:
-        "Sizing peak rate and skew separately from daily averages immediately reveals whether a single database or unbuffered sync path will saturate.",
-      whenSimplerIsValid:
-        "If peak traffic stays well within one well-indexed database's capacity, avoid premature sharding or extra caches.",
+      whyItWorks: `Separating ${spec.workload.primaryMetricLabel} (${spec.workload.primaryExpected} ${spec.workload.primaryUnit}) from ${spec.workload.peakMetricLabel} (${spec.workload.peakExpected} ${spec.workload.peakUnit}) directly proves why ${spec.workload.designImpact}`,
+      whenSimplerIsValid: `If ${spec.workload.peakMetricLabel} stayed 10× lower than ${spec.workload.peakExpected} ${spec.workload.peakUnit}, ${spec.whenSimplerIsValid}`,
       acceptableAlternatives: [
-        "Any estimate within ~20% of the arithmetic is valid when units and peak multipliers are shown clearly.",
+        `Any arithmetic within ±25% of ${spec.workload.primaryExpected} ${spec.workload.primaryUnit} and ${spec.workload.peakExpected} ${spec.workload.peakUnit} passes when units and peak assumptions are explicit.`,
       ],
-      advancedFollowUp:
-        "Which grows faster in your design under a 5× traffic spike: CPU/connection count, storage bytes, or downstream fan-out?",
+      advancedFollowUp: `In ${spec.title}, if ${spec.workload.peakMetricLabel} doubles beyond ${spec.workload.peakExpected} ${spec.workload.peakUnit}, which component saturates first: ${spec.deepDiveConstraint.requiredKeywordsOrComponents.join(" or ")}?`,
       advancedModelAnswer: spec.workload.designImpact,
     },
     {
@@ -130,45 +136,41 @@ export function buildCurriculumChallenge(
       shortTitle: "Contracts",
       title: "Design contracts and data",
       mockMinutes: 7,
-      learnerTask:
-        "Name the data owners, review/edit the API or event contracts, verify identifiers and state transitions, and answer the core concurrency/idempotency contract question.",
+      learnerTask: `Review the data owners (${spec.contracts.dataOwners.join(", ")}), define the API/event payloads and state transitions (${spec.contracts.states.join(" → ")}), and answer the contract design question.`,
       evidenceSaved: "API examples, event contracts, state model, and invariants",
       definitions: [
         {
           term: "Data Owner",
-          meaning:
-            "The single service allowed to mutate a table or authoritative log; other services read via APIs or projections.",
+          meaning: `Single authoritative writer for a store. Here: ${spec.contracts.dataOwners.join("; ")}.`,
         },
         {
-          term: "Invariant",
-          meaning:
-            "A property that must remain true under retries, races, and crashes (e.g., stock >= 0, one paid transition per order).",
+          term: "Core Invariant",
+          meaning: `${primaryInvariant} — must remain true under retries, races, and crashes.`,
         },
       ],
       hints: [
-        `Authoritative data owners: ${spec.contracts.dataOwners.join(", ")}.`,
-        `Key invariants: ${spec.contracts.invariants.join("; ")}.`,
+        `Key identifiers to include in contracts: ${spec.contracts.identifiers.join(", ")}.`,
+        `Allowed state transitions: ${spec.contracts.transitions.join("; ")}.`,
       ],
-      referenceAnswer: `Owners: ${spec.contracts.dataOwners.join(", ")}. Identifiers: ${spec.contracts.identifiers.join(", ")}. States: ${spec.contracts.states.join(" → ")}. Invariants: ${spec.contracts.invariants.join("; ")}.`,
-      whyItWorks:
-        "Explicit idempotency keys, version tokens, and state machines turn distributed retries from data-corruption bugs into safe no-ops.",
-      whenSimplerIsValid:
-        "Internal read-only queries do not need idempotency keys; reserve strict state machines and uniqueness constraints for state-mutating paths.",
+      referenceAnswer: `Owners: ${spec.contracts.dataOwners.join(", ")}. ${
+        primaryEndpoint
+          ? `Primary contract: ${primaryEndpoint.method} ${primaryEndpoint.path} (${primaryEndpoint.request} → ${primaryEndpoint.response}). `
+          : ""
+      }States: ${spec.contracts.states.join(" → ")}. Invariants: ${spec.contracts.invariants.join("; ")}.`,
+      whyItWorks: `Making ${primaryOwner} enforce ${spec.contracts.identifiers.join(" & ")} turns retries in ${spec.title} into safe no-ops and guarantees: ${primaryInvariant}.`,
+      whenSimplerIsValid: `For read-only paths in ${spec.title}, skip heavy idempotency ledgers and reserve strict state-transition guards (${spec.contracts.states.join(" → ")}) for mutating writes.`,
       acceptableAlternatives: [
-        "REST, gRPC, or durable event envelopes are all valid if they carry stable identity keys and explicit conflict/retry semantics.",
+        `REST, gRPC, or event envelopes are all valid for ${spec.title} provided they carry ${spec.contracts.identifiers.join(", ")} and uphold "${primaryInvariant}".`,
       ],
-      advancedFollowUp:
-        "What HTTP status or event handling should occur when a client reuses the same idempotency key with a materially different payload?",
-      advancedModelAnswer:
-        "Reject the request with 409 Conflict (or 422) rather than silently returning the old response, preventing accidental parameter mismatches from being masked.",
+      advancedFollowUp: `In ${spec.title}, what should ${primaryEndpoint ? `${primaryEndpoint.method} ${primaryEndpoint.path}` : "your write API"} return if a client reuses an existing identifier (${spec.contracts.identifiers[0] ?? "idempotency key"}) with a conflicting payload or out-of-order state?`,
+      advancedModelAnswer: `Return an explicit 409 Conflict (or reject the invalid transition outside "${spec.contracts.transitions[0] ?? spec.contracts.states.join(" → ")}") so silent corruption never violates "${primaryInvariant}".`,
     },
     {
       number: 4,
       shortTitle: "Baseline",
       title: "Draw the baseline",
       mockMinutes: 12,
-      learnerTask:
-        "Build a working baseline architecture on your canvas connecting actors, APIs, services, and authoritative stores, then play the normal-flow trace.",
+      learnerTask: `Build a working baseline architecture for ${spec.title} on My Board connecting actors, APIs, services, and authoritative stores, then play "${spec.normalTrace.name}".`,
       evidenceSaved: "Container diagram and numbered normal-flow trace",
       definitions: [
         {
@@ -178,17 +180,15 @@ export function buildCurriculumChallenge(
         },
       ],
       hints: [
-        "Add the core service and authoritative data store first, then wire the synchronous write/read path.",
-        "Use solid arrows for synchronous calls and dashed arrows for asynchronous events.",
+        `Start with ${primaryOwner} and wire the normal path: ${spec.normalTrace.summary}`,
+        "Use solid arrows for synchronous calls and dashed cobalt arrows for asynchronous handoffs.",
       ],
       referenceAnswer: spec.referenceSummary,
-      whyItWorks: spec.whyItWorks,
+      whyItWorks: `In the happy path (${spec.normalTrace.name}), ${spec.whyItWorks}`,
       whenSimplerIsValid: spec.whenSimplerIsValid,
       acceptableAlternatives: spec.acceptableAlternatives,
-      advancedFollowUp:
-        "Which arrow in your baseline diagram is the first single point of failure or synchronous latency bottleneck?",
-      advancedModelAnswer:
-        "Any synchronous call from a user-facing API to an external provider or unbuffered slow dependency is the first latency and availability bottleneck.",
+      advancedFollowUp: `Tracing "${spec.normalTrace.name}" step by step, which synchronous hop becomes the first availability bottleneck if its downstream slows by 10×?`,
+      advancedModelAnswer: `Any synchronous hop on the hot path of ${spec.title} without buffering, coalescing, or bounded timeouts propagates tail latency directly back to callers—setting up the Chapter 5 deep dive (${spec.deepDiveConstraint.title}).`,
     },
     {
       number: 5,
@@ -199,12 +199,12 @@ export function buildCurriculumChallenge(
       evidenceSaved: "Revised diagram, prediction, and trade-off note",
       definitions: spec.definitions.slice(-2),
       hints: [
-        `Think about how ${spec.deepDiveConstraint.title.toLowerCase()} stresses your baseline store or workers.`,
-        `Consider adding: ${spec.deepDiveConstraint.requiredKeywordsOrComponents.join(", ")}.`,
+        `Think about how ${spec.deepDiveConstraint.title.toLowerCase()} threatens "${primaryInvariant}".`,
+        `Consider modeling: ${spec.deepDiveConstraint.requiredKeywordsOrComponents.join(", ")}.`,
       ],
       referenceAnswer: `${spec.referenceSummary} Specifically for ${spec.deepDiveConstraint.title}: ${spec.whyItWorks}`,
-      whyItWorks: spec.whyItWorks,
-      whenSimplerIsValid: spec.whenSimplerIsValid,
+      whyItWorks: `Adding ${spec.deepDiveConstraint.requiredKeywordsOrComponents.join(" + ")} directly neutralizes ${spec.deepDiveConstraint.title.toLowerCase()} while preserving "${primaryInvariant}".`,
+      whenSimplerIsValid: `Before reaching ${spec.workload.peakExpected} ${spec.workload.peakUnit}, ${spec.whenSimplerIsValid}`,
       acceptableAlternatives: spec.acceptableAlternatives,
       advancedFollowUp: spec.followUpQuestion,
       advancedModelAnswer: spec.followUpModelAnswer,
@@ -214,31 +214,27 @@ export function buildCurriculumChallenge(
       shortTitle: "Operate",
       title: "Operate and recover",
       mockMinutes: 5,
-      learnerTask: `Walk through the scripted incident (${spec.incident.title}), predict the outcome, run the check/trace to inspect the first divergence, and choose alerts and a recovery plan.`,
+      learnerTask: `Walk through the scripted incident (${spec.incident.title}), predict the outcome, play "${spec.failureTrace.name}", run the outcome check, and choose critical alerts and a recovery plan.`,
       evidenceSaved: "Failure trace, alerts, and recovery decision",
       definitions: [
         {
           term: "First Divergence",
-          meaning:
-            "The exact timestamp in an incident timeline where system behaviour first departs from normal expectations.",
+          meaning: `Exact point where ${spec.title} departs from healthy behaviour: ${spec.incident.expectedDivergence}`,
         },
       ],
       hints: [
-        `Watch for the first divergence: ${spec.incident.expectedDivergence}`,
-        "Pick alerts tied to user-visible SLOs and queue/backlog age rather than raw CPU alone.",
+        `First divergence to watch: ${spec.incident.expectedDivergence}`,
+        `High-signal alerts for this incident: ${criticalAlerts.slice(0, 2).join("; ")}.`,
       ],
-      referenceAnswer: `Incident divergence: ${spec.incident.expectedDivergence}. Recovery relies on durable handoff, bounded retries with jitter, idempotent replay, and monitoring user-facing SLOs.`,
-      whyItWorks:
-        "Observing queue age, retry rates, and invariant violations lets operators detect silent degradation before customers report missing data.",
-      whenSimplerIsValid:
-        "Early-stage systems can start with structured logs, basic SLO alerts, and a manual replay script before building automated self-healing.",
+      referenceAnswer: `Incident (${spec.incident.title}): ${spec.incident.expectedDivergence} Recovery trace (${spec.failureTrace.name}): ${spec.failureTrace.summary} Monitor: ${criticalAlerts.join("; ")}.`,
+      whyItWorks: `Alerting on ${criticalAlerts.slice(0, 2).join(" and ")} catches "${spec.incident.title}" before users report broken state, while ${spec.failureTrace.summary}`,
+      whenSimplerIsValid: `An early launch of ${spec.title} can pair structured audit logs with a manual idempotent replay script before automating self-healing workers, as long as "${primaryInvariant}" is still enforced.`,
       acceptableAlternatives: [
-        "Polling reconciliation, transactional outbox relay, or dead-letter replay are all valid recovery mechanisms when their freshness lag is stated.",
+        `Any recovery loop that restores "${primaryInvariant}" and exposes ${criticalAlerts[0] ?? "backlog age"} on a dashboard is valid.`,
+        ...spec.acceptableAlternatives.slice(-1),
       ],
-      advancedFollowUp:
-        "How do you verify that recovery is complete without accidentally re-triggering side effects on already-completed records?",
-      advancedModelAnswer:
-        "Verify invariants against authoritative state (e.g., pending/backlog = 0, ledger/index parity restored) while relying on idempotency keys so replayed jobs are safe no-ops.",
+      advancedFollowUp: `After recovering from "${spec.incident.title}", how do you prove "${primaryInvariant}" holds across every affected record without re-triggering duplicate side effects?`,
+      advancedModelAnswer: `Audit authoritative state in ${primaryOwner} to verify zero stuck/divergent records, relying on ${spec.contracts.identifiers.join(" / ")} so any replay during verification is an idempotent no-op.`,
     },
     {
       number: 7,
@@ -246,7 +242,7 @@ export function buildCurriculumChallenge(
       title: "Defend and export",
       mockMinutes: 4,
       learnerTask:
-        "Answer the interviewer follow-up question, score your design on the 0–2 rubric, state what breaks first, and export your complete Design Package.",
+        "Answer the interviewer follow-up question, score your design on the 0–2 rubric, state what breaks first at 10× scale, and export your complete Design Package.",
       evidenceSaved: "Final diagram, API/data sheets, traces, rubric, and review notes",
       definitions: [
         {
@@ -256,13 +252,12 @@ export function buildCurriculumChallenge(
         },
       ],
       hints: spec.interviewerTurn.strongAnswerPoints,
-      referenceAnswer: `Strong defense covers: ${spec.interviewerTurn.strongAnswerPoints.join(" • ")}`,
-      whyItWorks:
-        "Articulating guarantees, failure modes, and what breaks first demonstrates senior-level systems judgement.",
+      referenceAnswer: `Strong defense for "${spec.interviewerTurn.question}": ${spec.interviewerTurn.strongAnswerPoints.join(" • ")}`,
+      whyItWorks: `Defending ${spec.title} by linking ${spec.workload.peakExpected} ${spec.workload.peakUnit} scale math, "${primaryInvariant}", and "${spec.incident.title}" recovery shows staff-level systems judgement.`,
       whenSimplerIsValid: spec.whenSimplerIsValid,
       acceptableAlternatives: spec.acceptableAlternatives,
-      advancedFollowUp: spec.followUpQuestion,
-      advancedModelAnswer: spec.followUpModelAnswer,
+      advancedFollowUp: `If ${spec.title} grows 10× beyond ${spec.workload.peakExpected} ${spec.workload.peakUnit} across multiple regions, what is the first architectural assumption you must replace?`,
+      advancedModelAnswer: `At 10× multi-region scale, single-region coordination on ${primaryOwner} becomes the latency and blast-radius bottleneck; partition by tenant/region boundary while explicitly stating any relaxed consistency window for "${primaryInvariant}".`,
     },
   ];
 

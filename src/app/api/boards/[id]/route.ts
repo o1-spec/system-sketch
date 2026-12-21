@@ -174,7 +174,7 @@ export async function PATCH(
   const nextTitle =
     typeof body.title === "string" && body.title.trim()
       ? body.title.trim().slice(0, 140)
-      : "Untitled Board";
+      : access.row.title || "Untitled Board";
 
   const { rows } = await pool.query<BoardDbRow>(
     `update public.boards

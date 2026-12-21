@@ -285,7 +285,7 @@ export const ADVANCED_B_CURRICULUM: CurriculumChallenge[] = [
       { id: "q3", question: "Is full-text search ranking in scope?", interviewerAnswer: "No—focus on frontier scheduling, fetching, parsing, and deduplication.", requirementUnlocked: "Fetch + parse + frontier loop; ranking out of scope.", category: "boundary" },
     ],
     workload: {
-      inputsSummary: ["1B pages/month target", "100 KB average HTML page", "Per-host politeness: <= 1 req/s"],
+      inputsSummary: ["1B pages per 30-day month (2,592,000s)", "100 KB average HTML page", "Per-host politeness: <= 1 req/s"],
       arithmeticSteps: ["1,000,000,000 / 2,592,000s ≈ 386 pages/s average (~1,150/s peak).", "386 pages/s × 100 KB ≈ 38.6 MB/s sustained download bandwidth."],
       primaryMetricLabel: "Average crawl rate (pages/s)",
       primaryExpected: 386,

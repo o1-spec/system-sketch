@@ -286,7 +286,7 @@ export const CORE_REST_CURRICULUM: CurriculumChallenge[] = [
       { id: "q3", question: "Can we pre-warm popular premieres at regional edge caches?", interviewerAnswer: "Yes—proactive pre-positioning is encouraged for scheduled premieres.", requirementUnlocked: "Regional cache pre-warming for scheduled drops.", category: "boundary" },
     ],
     workload: {
-      inputsSummary: ["800 playback starts/sec during premiere", "260 req/s Media Origin cap", "88% target edge cache hit rate"],
+      inputsSummary: ["800 playback starts/sec during premiere", "15% cold-cache hit rate at launch", "260 req/s Media Origin cap", "88% pre-warmed edge cache hit rate"],
       arithmeticSteps: ["Cold cache (15% hit): 800 × 0.85 = 680 req/s hits Origin (> 260/s cap → saturation).", "Pre-warmed cache (88% hit): 800 × 0.12 = 96 req/s hits Origin (well under 260/s cap)."],
       primaryMetricLabel: "Cold-cache origin load (req/s)",
       primaryExpected: 680,
@@ -539,7 +539,7 @@ export const CORE_REST_CURRICULUM: CurriculumChallenge[] = [
       { id: "q3", question: "What happens if an indexing batch is retried?", interviewerAnswer: "Search index upserts by stable message_id so duplicate retries are harmless.", requirementUnlocked: "Idempotent search upserts keyed by message_id.", category: "functional" },
     ],
     workload: {
-      inputsSummary: ["200 msg/s split across Shard A & Shard B", "Shard B slows to 35% for 13s", "Worker budget: <= 4 workers"],
+      inputsSummary: ["200 msg/s split evenly across Shard A & Shard B (100/s each)", "180 msg/s normal Shard B capacity", "Shard B slows to 35% (63 msg/s) for 13s", "Worker budget: <= 4 workers"],
       arithmeticSteps: ["100 msg/s per shard; Shard B slows from 180 to 63 msg/s → 37 msg/s × 13s ≈ 481 queued messages.", "With by-shard grouping + 3 workers, Shard A stays at 0s lag and Shard B clears in 7s (<= 10s target)."],
       primaryMetricLabel: "Shard B peak backlog (messages)",
       primaryExpected: 481,

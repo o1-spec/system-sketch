@@ -1,35 +1,25 @@
 "use client";
 
-import Link from "next/link";
-import { Suspense } from "react";
-import { useParams } from "next/navigation";
-import { getPracticeJourney } from "@/data/practice-journeys";
-import { JourneyWorkspace } from "@/components/practice/JourneyWorkspace";
+import { Suspense, useEffect } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { getCurriculumChallenge } from "@/data/curriculum-index";
 
-function JourneyRouteContent() {
+function LegacyJourneyRedirect() {
   const params = useParams<{ journeyId: string }>();
-  const journey = getPracticeJourney(params.journeyId);
+  const router = useRouter();
+  const journeyId =
+    typeof params?.journeyId === "string" ? params.journeyId : "";
 
-  if (!journey) {
-    return (
-      <div className="flex min-h-dvh flex-col items-center justify-center bg-paper px-6 text-center text-ink">
-        <p className="font-mono text-xs uppercase tracking-[0.12em] text-ink-subtle">
-          Journey not found
-        </p>
-        <h1 className="mt-2 font-display text-2xl font-semibold">
-          We couldn&apos;t find that guided journey.
-        </h1>
-        <Link
-          href="/practice"
-          className="mt-5 rounded-md bg-cobalt px-4 py-2 text-sm font-medium text-white hover:bg-cobalt/90"
-        >
-          Back to Practice Library
-        </Link>
-      </div>
-    );
-  }
+  useEffect(() => {
+    const match = getCurriculumChallenge(journeyId);
+    router.replace(match ? `/practice/curriculum/${match.id}` : "/practice");
+  }, [journeyId, router]);
 
-  return <JourneyWorkspace journey={journey} />;
+  return (
+    <div className="flex min-h-dvh items-center justify-center bg-paper font-mono text-xs text-ink-muted">
+      Redirecting to the 7-chapter curriculum…
+    </div>
+  );
 }
 
 export default function PracticeJourneyPage() {
@@ -37,11 +27,11 @@ export default function PracticeJourneyPage() {
     <Suspense
       fallback={
         <div className="flex min-h-dvh items-center justify-center bg-paper font-mono text-xs text-ink-subtle">
-          Loading guided journey…
+          Redirecting to the 7-chapter curriculum…
         </div>
       }
     >
-      <JourneyRouteContent />
+      <LegacyJourneyRedirect />
     </Suspense>
   );
 }

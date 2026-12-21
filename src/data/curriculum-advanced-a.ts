@@ -292,7 +292,7 @@ export const ADVANCED_A_CURRICULUM: CurriculumChallenge[] = [
       { id: "q3", question: "Can reads continue from Region B during failover?", interviewerAnswer: "Yes, reads can serve from Region B replica while monitoring stale read ratio <= 5%.", requirementUnlocked: "Read availability during failover with lag visibility.", category: "boundary" },
     ],
     workload: {
-      inputsSummary: ["200 req/s (85% reads, 15% writes)", "10s primary outage", "1–4s cross-region replication lag"],
+      inputsSummary: ["200 req/s (85% reads, 15% writes)", "10s primary outage", "2s nominal cross-region replication lag (1–4s range)"],
       arithmeticSteps: ["30 writes/s × 2s lag = up to 60 acknowledged writes potentially un-replicated at instant primary failure.", "Read replica keeps 85% read traffic available while promotion completes."],
       primaryMetricLabel: "Write rate at risk during lag (writes/s)",
       primaryExpected: 30,

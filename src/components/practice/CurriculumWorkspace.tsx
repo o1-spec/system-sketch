@@ -172,6 +172,10 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
     [challenge.starterNodes]
   );
 
+  const activeTraceStep =
+    activeTrace.steps[Math.min(traceStepIndex, activeTrace.steps.length - 1)] ??
+    null;
+
   const displayedNodes = useMemo(() => {
     if (boardSource === "learner") {
       if (canvasView === "context") {
@@ -185,7 +189,9 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
     if (canvasView === "container") {
       const maxLayer = chapterVisibleLayer(state.currentChapter);
       return challenge.referenceNodes.filter(
-        (n) => LAYER_ORDER[n.layer] <= maxLayer
+        (n) =>
+          LAYER_ORDER[n.layer] <= maxLayer ||
+          (tracePlaying && activeTraceStep?.nodeId === n.id)
       );
     }
     return challenge.referenceNodes;
@@ -195,6 +201,8 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
     state.learnerNodes,
     challenge.referenceNodes,
     state.currentChapter,
+    tracePlaying,
+    activeTraceStep?.nodeId,
   ]);
 
   const displayedNodeIds = useMemo(
@@ -220,10 +228,6 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
     const presentIds = new Set(state.learnerNodes.map((n) => n.id));
     return challenge.referenceNodes.filter((n) => !presentIds.has(n.id));
   }, [challenge.referenceNodes, state.learnerNodes]);
-
-  const activeTraceStep =
-    activeTrace.steps[Math.min(traceStepIndex, activeTrace.steps.length - 1)] ??
-    null;
 
   const isAnswerRevealed = state.revealedAnswers.includes(state.currentChapter);
   const isChapterComplete = state.completedChapters.includes(state.currentChapter);
@@ -405,7 +409,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
       elements: payload.elements,
       steps: payload.steps,
     });
-    router.push(`/editor?board=${created.id}`);
+    router.push(`/editor/${created.id}`);
   }
 
   function handleRunOutcomeCheck() {
@@ -1153,6 +1157,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                     setTraceKind("failure");
                     setTraceStepIndex(0);
                     setTracePlaying(false);
+                    if (boardSource === "reference") setCanvasView("trace");
                   }}
                   className={`rounded border px-2 py-0.5 font-mono text-[10.5px] ${
                     traceKind === "failure"
@@ -1485,13 +1490,62 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                     {challenge.contracts.identifiers.map((id) => (
                       <span
                         key={id}
-                        className="rounded bg-sheet px-1.5 py-0.5 font-mono text-[10px] text-cobalt border border-rule"
+                        className="rounded border border-rule bg-sheet px-1.5 py-0.5 font-mono text-[10px] text-cobalt"
                       >
                         {id}
                       </span>
                     ))}
                   </div>
                 </div>
+
+                <details className="rounded-md border border-rule bg-paper p-3 text-xs">
+                  <summary className="cursor-pointer font-mono text-[10.5px] font-semibold uppercase tracking-[0.06em] text-cobalt">
+                    Reference API Contracts, States & Invariants ({challenge.contracts.endpoints.length} endpoints)
+                  </summary>
+                  <div className="mt-2.5 space-y-2.5">
+                    {challenge.contracts.endpoints.map((ep) => (
+                      <div
+                        key={`${ep.method}-${ep.path}`}
+                        className="rounded border border-rule bg-sheet p-2"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px]">
+                          <span className="rounded bg-cobalt-tint px-1.5 py-0.5 font-semibold text-cobalt">
+                            {ep.method}
+                          </span>
+                          <span className="font-semibold text-ink">{ep.path}</span>
+                          <span className="text-ink-subtle">· {ep.name}</span>
+                        </div>
+                        <div className="mt-1.5 font-mono text-[10px] text-ink-muted">
+                          <div>Req: {ep.request}</div>
+                          <div>Res: {ep.response}</div>
+                        </div>
+                      </div>
+                    ))}
+                    <div className="rounded border border-rule bg-sheet p-2">
+                      <div className="font-mono text-[10px] uppercase text-ink-subtle">
+                        States & Transitions
+                      </div>
+                      <div className="mt-1 font-mono text-[10.5px] text-ink">
+                        {challenge.contracts.states.join(" → ")}
+                      </div>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-ink-muted">
+                        {challenge.contracts.transitions.map((t) => (
+                          <li key={t}>{t}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="rounded border border-rule bg-sheet p-2">
+                      <div className="font-mono text-[10px] uppercase text-ink-subtle">
+                        Core Invariants
+                      </div>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-ink">
+                        {challenge.contracts.invariants.map((inv) => (
+                          <li key={inv}>{inv}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </details>
 
                 <label className="block">
                   <span className="font-mono text-[10px] uppercase text-ink-subtle">

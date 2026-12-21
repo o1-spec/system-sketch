@@ -518,12 +518,16 @@ export function evaluateIncidentOutcome(
   }
 
   const requiredTokens = challenge.deepDiveConstraint.requiredKeywordsOrComponents;
+  const boardMatchedTokens = requiredTokens.filter((tok) =>
+    hasNodeMatching(nodes, [tok])
+  );
   const matchedTokens = requiredTokens.filter(
     (tok) => hasNodeMatching(nodes, [tok]) || corpus.includes(tok.toLowerCase())
   );
   const deepDiveCovered =
     requiredTokens.length === 0 ||
-    matchedTokens.length >= Math.min(2, requiredTokens.length);
+    (boardMatchedTokens.length >= 1 &&
+      matchedTokens.length >= Math.min(2, requiredTokens.length));
   const topologyBuilt =
     nodes.length > challenge.starterNodes.length && edges.length >= 2;
 
@@ -539,8 +543,8 @@ export function evaluateIncidentOutcome(
       label: `Deep-dive mechanism addresses: ${challenge.deepDiveConstraint.title}`,
       passed: deepDiveCovered,
       evidence: deepDiveCovered
-        ? `Detected design coverage for: ${matchedTokens.join(", ")}.`
-        : `Add components or explain how your design handles: ${requiredTokens.join(", ")}.`,
+        ? `Board models ${boardMatchedTokens.join(", ")} with full coverage for ${matchedTokens.join(", ")}.`
+        : `Place at least one resilience component on My Board and address: ${requiredTokens.join(", ")}.`,
     },
     {
       label: "Incident prediction & recovery playbook documented",

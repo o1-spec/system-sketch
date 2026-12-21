@@ -168,7 +168,7 @@ export const CORE_FLAGSHIP_CURRICULUM: CurriculumChallenge[] = [
       { id: "q3", question: "Are ML ranking models in scope?", interviewerAnswer: "Keep chronological or simple score ordering; focus on storage, fan-out, and visibility.", requirementUnlocked: "Focus on canonical storage, hybrid fan-out, and deletion visibility.", category: "boundary" },
     ],
     workload: {
-      inputsSummary: ["20M daily feed readers", "500K posts/day", "Celebrity follower count: 50M"],
+      inputsSummary: ["20M daily feed readers", "10 feed loads/reader/day", "4× peak multiplier", "500K posts/day", "Celebrity follower count: 50M"],
       arithmeticSteps: ["Feed reads: 20M × 10 loads/day ÷ 86,400 ≈ 2,315 req/s avg (~9,260 req/s at 4× peak).", "Fan-out-on-write for 1 celebrity post would be 50M writes vs 1 canonical write + read-time merge."],
       primaryMetricLabel: "Average feed read rate (req/s)",
       primaryExpected: 2315,
