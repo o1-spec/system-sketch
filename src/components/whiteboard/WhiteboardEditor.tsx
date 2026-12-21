@@ -97,6 +97,7 @@ import {
   CommandPaletteModal,
   type CommandPaletteItem,
 } from "./CommandPaletteModal";
+import { ExportBoardDialog } from "./ExportBoardDialog";
 import { MermaidImportDialog } from "./MermaidImportDialog";
 import { ShareBoardDialog, type CloudPublishProps } from "./ShareBoardDialog";
 import { ShortcutsHelpModal } from "./ShortcutsHelpModal";
@@ -468,6 +469,7 @@ export function WhiteboardEditor({
   const [commandOpen, setCommandOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [stencilsOpen, setStencilsOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [minimapOpen, setMinimapOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState("");
@@ -3061,6 +3063,13 @@ export function WhiteboardEditor({
         onSelect: () => setSwitcherOpen((v) => !v),
       },
       {
+        id: "export-dialog",
+        section: "Export",
+        label: "Export board (Image, File, PDF, Archive)",
+        keywords: "download pdf png svg archive file",
+        onSelect: () => setExportOpen(true),
+      },
+      {
         id: "export-png",
         section: "Export",
         label: "Export PNG (2×)",
@@ -3599,6 +3608,30 @@ export function WhiteboardEditor({
               <span>Preview</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => setExportOpen(true)}
+            title="Export (Image, File, PDF, Archive)"
+            aria-label="Export board"
+            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-sm border border-rule-strong bg-sheet text-ink transition-colors hover:border-cobalt hover:text-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.45"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M8 2.5V10" />
+              <path d="M5.25 5.25L8 2.5L10.75 5.25" />
+              <path d="M3 10.5V12.5C3 13.05 3.45 13.5 4 13.5H12C12.55 13.5 13 13.05 13 12.5V10.5" />
+            </svg>
+          </button>
 
           <button
             type="button"
@@ -5176,42 +5209,24 @@ export function WhiteboardEditor({
               role="menuitem"
               onClick={() => {
                 setInsertMenuPos(null);
-                void handleCopyAsMermaid();
+                setExportOpen(true);
               }}
-              className="flex w-full cursor-pointer items-center justify-between rounded-xs px-2.5 py-1.5 text-left text-xs text-ink hover:bg-paper hover:text-cobalt"
+              className="flex w-full cursor-pointer items-center justify-between rounded-xs px-2.5 py-1.5 text-left text-xs font-medium text-ink hover:bg-paper hover:text-cobalt"
             >
-              <span>Copy as Mermaid</span>
-              <span className="font-mono text-[10px] text-ink-subtle">.mmd</span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={async () => {
-                setInsertMenuPos(null);
-                const ok = await downloadBoardPng(
-                  board.elements,
-                  boardTitle,
-                  darkCanvas
-                );
-                setToastMessage(ok ? "Exported PNG (2×)" : "PNG export failed");
-              }}
-              className="flex w-full cursor-pointer items-center justify-between rounded-xs px-2.5 py-1.5 text-left text-xs text-ink hover:bg-paper hover:text-cobalt"
-            >
-              <span>Export PNG (2×)</span>
-              <span className="font-mono text-[10px] text-ink-subtle">.png</span>
+              <span>Export…</span>
+              <span className="font-mono text-[10px] text-ink-subtle">PDF/PNG</span>
             </button>
             <button
               type="button"
               role="menuitem"
               onClick={() => {
                 setInsertMenuPos(null);
-                downloadBoardSvg(board.elements, boardTitle, darkCanvas);
-                setToastMessage("Exported SVG");
+                void handleCopyAsMermaid();
               }}
               className="flex w-full cursor-pointer items-center justify-between rounded-xs px-2.5 py-1.5 text-left text-xs text-ink hover:bg-paper hover:text-cobalt"
             >
-              <span>Export SVG</span>
-              <span className="font-mono text-[10px] text-ink-subtle">.svg</span>
+              <span>Copy as Mermaid</span>
+              <span className="font-mono text-[10px] text-ink-subtle">.mmd</span>
             </button>
           </div>
         </>
@@ -5249,6 +5264,16 @@ export function WhiteboardEditor({
         steps={board.steps}
         onToast={(msg) => setToastMessage(msg)}
         onClose={() => setShareOpen(false)}
+      />
+
+      <ExportBoardDialog
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        title={boardTitle}
+        elements={board.elements}
+        steps={board.steps}
+        darkMode={darkCanvas}
+        onToast={(msg) => setToastMessage(msg)}
       />
 
       <ArchitectureStencilsDialog

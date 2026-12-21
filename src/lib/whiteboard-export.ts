@@ -12,8 +12,10 @@ import type {
   ElementFillColor,
   ElementStrokeColor,
   ElementStrokeStyle,
+  GuidedStep,
   WhiteboardElement,
 } from "@/types/whiteboard";
+import { exportBoardToMermaid } from "@/lib/whiteboard-to-mermaid";
 
 function escapeXml(value: string): string {
   return value
@@ -79,9 +81,10 @@ function resolveDashArray(
 
 export function exportBoardToSvgString(
   elements: WhiteboardElement[],
-  options: { darkMode?: boolean; padding?: number } = {}
+  options: { darkMode?: boolean; padding?: number; transparent?: boolean } = {}
 ): { svg: string; width: number; height: number } {
   const darkMode = Boolean(options.darkMode);
+  const transparent = Boolean(options.transparent);
   const pad = options.padding ?? 48;
   const bounds = getSelectionBounds(elements, elements) ?? {
     x: 0,
@@ -239,7 +242,10 @@ export function exportBoardToSvgString(
     })
     .join("");
 
-  const svg = `<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${vx} ${vy} ${width} ${height}"><defs>${markers}</defs><rect x="${vx}" y="${vy}" width="${width}" height="${height}" fill="${bg}"/>${body}</svg>`;
+  const bgRect = transparent
+    ? ""
+    : `<rect x="${vx}" y="${vy}" width="${width}" height="${height}" fill="${bg}"/>`;
+  const svg = `<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${vx} ${vy} ${width} ${height}"><defs>${markers}</defs>${bgRect}${body}</svg>`;
 
   return { svg, width, height };
 }
@@ -255,9 +261,10 @@ function safeFileName(title: string, ext: string): string {
 export function downloadBoardSvg(
   elements: WhiteboardElement[],
   title: string,
-  darkMode = false
+  darkMode = false,
+  transparent = false
 ): void {
-  const { svg } = exportBoardToSvgString(elements, { darkMode });
+  const { svg } = exportBoardToSvgString(elements, { darkMode, transparent });
   const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -267,14 +274,16 @@ export function downloadBoardSvg(
   URL.revokeObjectURL(url);
 }
 
-export function downloadBoardPng(
+function renderElementsToCanvas(
   elements: WhiteboardElement[],
-  title: string,
-  darkMode = false,
-  scale = 2
-): Promise<boolean> {
+  options: { darkMode?: boolean; transparent?: boolean; scale?: number } = {}
+): Promise<{ canvas: HTMLCanvasElement; width: number; height: number } | null> {
+  const scale = options.scale ?? 2;
   return new Promise((resolve) => {
-    const { svg, width, height } = exportBoardToSvgString(elements, { darkMode });
+    const { svg, width, height } = exportBoardToSvgString(elements, {
+      darkMode: options.darkMode,
+      transparent: options.transparent,
+    });
     const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const img = new Image();
@@ -286,34 +295,255 @@ export function downloadBoardPng(
         const ctx = canvas.getContext("2d");
         if (!ctx) {
           URL.revokeObjectURL(url);
-          resolve(false);
+          resolve(null);
           return;
         }
         ctx.scale(scale, scale);
         ctx.drawImage(img, 0, 0, width, height);
         URL.revokeObjectURL(url);
-        canvas.toBlob((pngBlob) => {
-          if (!pngBlob) {
-            resolve(false);
-            return;
-          }
-          const pngUrl = URL.createObjectURL(pngBlob);
-          const a = document.createElement("a");
-          a.href = pngUrl;
-          a.download = safeFileName(title, "png");
-          a.click();
-          URL.revokeObjectURL(pngUrl);
-          resolve(true);
-        }, "image/png");
+        resolve({ canvas, width, height });
       } catch {
         URL.revokeObjectURL(url);
-        resolve(false);
+        resolve(null);
       }
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      resolve(false);
+      resolve(null);
     };
     img.src = url;
   });
+}
+
+export async function downloadBoardPng(
+  elements: WhiteboardElement[],
+  title: string,
+  darkMode = false,
+  scale = 2,
+  transparent = false
+): Promise<boolean> {
+  const rendered = await renderElementsToCanvas(elements, {
+    darkMode,
+    transparent,
+    scale,
+  });
+  if (!rendered) return false;
+  return new Promise((resolve) => {
+    rendered.canvas.toBlob((pngBlob) => {
+      if (!pngBlob) {
+        resolve(false);
+        return;
+      }
+      const pngUrl = URL.createObjectURL(pngBlob);
+      const a = document.createElement("a");
+      a.href = pngUrl;
+      a.download = safeFileName(title, "png");
+      a.click();
+      URL.revokeObjectURL(pngUrl);
+      resolve(true);
+    }, "image/png");
+  });
+}
+
+export async function copyBoardPngToClipboard(
+  elements: WhiteboardElement[],
+  darkMode = false,
+  transparent = false
+): Promise<boolean> {
+  if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
+    return false;
+  }
+  const rendered = await renderElementsToCanvas(elements, {
+    darkMode,
+    transparent,
+    scale: 2,
+  });
+  if (!rendered) return false;
+  const blob = await new Promise<Blob | null>((resolve) =>
+    rendered.canvas.toBlob((b) => resolve(b), "image/png")
+  );
+  if (!blob) return false;
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function buildSingleImagePdf(
+  jpegBytes: Uint8Array,
+  imgPxWidth: number,
+  imgPxHeight: number,
+  pageWidthPt: number,
+  pageHeightPt: number
+): Uint8Array {
+  const enc = new TextEncoder();
+  const chunks: Uint8Array[] = [];
+  const offsets: number[] = [];
+  let length = 0;
+
+  const pushStr = (s: string) => {
+    const bytes = enc.encode(s);
+    chunks.push(bytes);
+    length += bytes.length;
+  };
+
+  const pushBytes = (bytes: Uint8Array) => {
+    chunks.push(bytes);
+    length += bytes.length;
+  };
+
+  const startObj = (num: number) => {
+    offsets[num] = length;
+    pushStr(`${num} 0 obj\n`);
+  };
+
+  pushStr("%PDF-1.4\n%\xFF\xFF\xFF\xFF\n");
+
+  startObj(1);
+  pushStr("<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+
+  startObj(2);
+  pushStr("<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+
+  const pw = pageWidthPt.toFixed(2);
+  const ph = pageHeightPt.toFixed(2);
+
+  startObj(3);
+  pushStr(
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`
+  );
+
+  startObj(4);
+  pushStr(
+    `<< /Type /XObject /Subtype /Image /Width ${imgPxWidth} /Height ${imgPxHeight} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`
+  );
+  pushBytes(jpegBytes);
+  pushStr("\nendstream\nendobj\n");
+
+  const contentStream = `q\n${pw} 0 0 ${ph} 0 0 cm\n/Im0 Do\nQ\n`;
+  startObj(5);
+  pushStr(
+    `<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`
+  );
+
+  const xrefOffset = length;
+  pushStr("xref\n0 6\n0000000000 65535 f \n");
+  for (let i = 1; i <= 5; i += 1) {
+    pushStr(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`);
+  }
+  pushStr(
+    `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`
+  );
+
+  const out = new Uint8Array(length);
+  let pos = 0;
+  for (const c of chunks) {
+    out.set(c, pos);
+    pos += c.length;
+  }
+  return out;
+}
+
+export async function downloadBoardPdf(
+  elements: WhiteboardElement[],
+  title: string,
+  darkMode = false
+): Promise<boolean> {
+  const rendered = await renderElementsToCanvas(elements, {
+    darkMode,
+    transparent: false,
+    scale: 2,
+  });
+  if (!rendered) return false;
+
+  const dataUrl = rendered.canvas.toDataURL("image/jpeg", 0.94);
+  const base64 = dataUrl.split(",")[1];
+  if (!base64) return false;
+
+  const binary = atob(base64);
+  const jpegBytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    jpegBytes[i] = binary.charCodeAt(i);
+  }
+
+  const maxPt = 842;
+  const aspect = rendered.width / Math.max(rendered.height, 1);
+  const pageWidthPt = aspect >= 1 ? maxPt : maxPt * aspect;
+  const pageHeightPt = aspect >= 1 ? maxPt / aspect : maxPt;
+
+  const pdfBytes = buildSingleImagePdf(
+    jpegBytes,
+    rendered.canvas.width,
+    rendered.canvas.height,
+    pageWidthPt,
+    pageHeightPt
+  );
+
+  const pdfCopy = new Uint8Array(pdfBytes.length);
+  pdfCopy.set(pdfBytes);
+  const blob = new Blob([pdfCopy.buffer], { type: "application/pdf" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = safeFileName(title, "pdf");
+  a.click();
+  URL.revokeObjectURL(url);
+  return true;
+}
+
+export function downloadBoardFile(
+  title: string,
+  elements: WhiteboardElement[],
+  steps: GuidedStep[]
+): void {
+  const payload = {
+    format: "system-sketch",
+    version: 1,
+    title,
+    exportedAt: new Date().toISOString(),
+    elements,
+    steps,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: "application/json;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = safeFileName(title, "systemsketch");
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function downloadBoardArchive(
+  title: string,
+  elements: WhiteboardElement[],
+  steps: GuidedStep[],
+  darkMode = false
+): void {
+  const { svg } = exportBoardToSvgString(elements, { darkMode });
+  const mermaid = exportBoardToMermaid(elements);
+  const payload = {
+    format: "system-sketch-archive",
+    version: 1,
+    title,
+    exportedAt: new Date().toISOString(),
+    board: {
+      elements,
+      steps,
+    },
+    mermaid,
+    svg,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: "application/json;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = safeFileName(`${title}-archive`, "json");
+  a.click();
+  URL.revokeObjectURL(url);
 }
