@@ -6,44 +6,85 @@ import {
   resolveArrowEndpoints,
 } from "@/lib/whiteboard-geometry";
 import type {
+  ElementFillColor,
   ElementStrokeColor,
+  ElementStrokeStyle,
   Rect,
   WhiteboardElement,
 } from "@/types/whiteboard";
 
-export function strokeToken(color: ElementStrokeColor): string {
+const ALL_STROKES: ElementStrokeColor[] = [
+  "ink",
+  "cobalt",
+  "emerald",
+  "amber",
+  "coral",
+  "muted",
+];
+
+export function strokeToken(
+  color: ElementStrokeColor,
+  darkMode = false
+): string {
   switch (color) {
     case "cobalt":
-      return "#1B4DFF";
+      return darkMode ? "#6C93FF" : "#1B4DFF";
+    case "emerald":
+      return darkMode ? "#34D399" : "#0F766E";
+    case "amber":
+      return darkMode ? "#FBBF24" : "#D97706";
+    case "coral":
+      return darkMode ? "#F87171" : "#DC2626";
     case "muted":
-      return "#7E786C";
+      return darkMode ? "#A8A29E" : "#7E786C";
     case "ink":
     default:
-      return "#1B1A17";
+      return darkMode ? "#F5F2EB" : "#1B1A17";
   }
 }
 
 export function fillToken(
-  fill?: "sheet" | "paper" | "cobalt-tint" | "none"
+  fill?: ElementFillColor,
+  darkMode = false
 ): string {
   switch (fill) {
     case "paper":
-      return "#F7F4EE";
+      return darkMode ? "#1E1D1A" : "#F7F4EE";
     case "cobalt-tint":
-      return "#EEF3FF";
+      return darkMode ? "#1C2642" : "#EEF3FF";
+    case "emerald-tint":
+      return darkMode ? "#132E28" : "#ECFDF5";
+    case "amber-tint":
+      return darkMode ? "#332613" : "#FFFBEB";
+    case "coral-tint":
+      return darkMode ? "#351A1A" : "#FEF2F2";
     case "none":
       return "none";
     case "sheet":
     default:
-      return "#FCFBF8";
+      return darkMode ? "#262521" : "#FCFBF8";
   }
+}
+
+function dashArrayFor(
+  style?: ElementStrokeStyle,
+  legacyDashed?: boolean
+): string | undefined {
+  if (style === "dashed" || (!style && legacyDashed)) return "6 4";
+  if (style === "dotted") return "2 4";
+  return undefined;
 }
 
 interface WhiteboardDefsProps {
   idPrefix: string;
+  darkMode?: boolean;
 }
 
-export function WhiteboardDefs({ idPrefix }: WhiteboardDefsProps) {
+export function WhiteboardDefs({
+  idPrefix,
+  darkMode = false,
+}: WhiteboardDefsProps) {
+  const gridStroke = darkMode ? "#F5F2EB" : "#1B1A17";
   return (
     <defs>
 
@@ -72,8 +113,8 @@ export function WhiteboardDefs({ idPrefix }: WhiteboardDefsProps) {
         <path
           d="M 24 0 L 0 0 0 24"
           fill="none"
-          stroke="#1B1A17"
-          strokeOpacity="0.05"
+          stroke={gridStroke}
+          strokeOpacity={darkMode ? "0.06" : "0.05"}
           strokeWidth="0.75"
         />
       </pattern>
@@ -87,13 +128,13 @@ export function WhiteboardDefs({ idPrefix }: WhiteboardDefsProps) {
         <path
           d="M 96 0 L 0 0 0 96"
           fill="none"
-          stroke="#1B1A17"
-          strokeOpacity="0.085"
+          stroke={gridStroke}
+          strokeOpacity={darkMode ? "0.1" : "0.085"}
           strokeWidth="0.9"
         />
       </pattern>
 
-      {(["ink", "cobalt", "muted"] as const).map((color) => (
+      {ALL_STROKES.map((color) => (
         <marker
           key={color}
           id={`${idPrefix}-arrow-${color}`}
@@ -107,7 +148,7 @@ export function WhiteboardDefs({ idPrefix }: WhiteboardDefsProps) {
           <path
             d="M 1.5 1.8 L 8.5 5 L 1.5 8.2"
             fill="none"
-            stroke={strokeToken(color)}
+            stroke={strokeToken(color, darkMode)}
             strokeWidth="1.65"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -126,6 +167,7 @@ interface WhiteboardElementsLayerProps {
   editingElementId?: string | null;
   activeFocusRect?: Rect | null;
   activeStepBadge?: string;
+  darkMode?: boolean;
 }
 
 export function WhiteboardElementsLayer({
@@ -136,19 +178,29 @@ export function WhiteboardElementsLayer({
   editingElementId,
   activeFocusRect,
   activeStepBadge,
+  darkMode = false,
 }: WhiteboardElementsLayerProps) {
+  const textDefault = darkMode ? "#F5F2EB" : "#1B1A17";
+  const labelBg = darkMode ? "#1E1D1A" : "#FCFBF8";
   return (
     <g>
       {elements.map((el) => {
         const isSelected = selectedIds?.has(el.id) ?? false;
         const isSnapTarget = snapTargetId === el.id;
-        const baseStroke = strokeToken(el.stroke);
-        const stroke = isSelected || isSnapTarget ? "#1B4DFF" : baseStroke;
+        const baseStroke = strokeToken(el.stroke, darkMode);
+        const stroke =
+          isSelected || isSnapTarget
+            ? darkMode
+              ? "#6C93FF"
+              : "#1B4DFF"
+            : baseStroke;
+        const opacity = el.opacity ?? 1;
 
         if (el.type === "rectangle") {
           const lines = (el.label ?? "").split("\n").filter(Boolean);
+          const sw = el.strokeWidth ?? 1.45;
           return (
-            <g key={el.id}>
+            <g key={el.id} opacity={opacity}>
               {isSnapTarget && (
                 <rect
                   x={el.x - 5}
@@ -168,11 +220,11 @@ export function WhiteboardElementsLayer({
                 y={el.y}
                 width={el.width}
                 height={el.height}
-                rx="4"
-                fill={fillToken(el.fill)}
+                rx={el.edgeStyle === "sharp" ? 0 : 4}
+                fill={fillToken(el.fill, darkMode)}
                 stroke={stroke}
-                strokeWidth={isSelected ? 2 : 1.45}
-                strokeDasharray={el.dashed ? "5 4" : undefined}
+                strokeWidth={isSelected ? Math.max(sw, 2) : sw}
+                strokeDasharray={dashArrayFor(el.strokeStyle, el.dashed)}
               />
               {editingElementId !== el.id && lines.length > 0 && (
                 <text
@@ -182,7 +234,7 @@ export function WhiteboardElementsLayer({
                     (el.height > 120 ? 32 : el.height / 2 + 5 - (lines.length - 1) * 9)
                   }
                   textAnchor="middle"
-                  fill="#1B1A17"
+                  fill={textDefault}
                   fontSize="14"
                   fontWeight="500"
                   className="font-sans select-none"
@@ -202,12 +254,60 @@ export function WhiteboardElementsLayer({
           );
         }
 
+        if (el.type === "diamond") {
+          const cx = el.x + el.width / 2;
+          const cy = el.y + el.height / 2;
+          const pts = `${cx},${el.y} ${el.x + el.width},${cy} ${cx},${el.y + el.height} ${el.x},${cy}`;
+          const lines = (el.label ?? "").split("\n").filter(Boolean);
+          const sw = el.strokeWidth ?? 1.45;
+          return (
+            <g key={el.id} opacity={opacity}>
+              {isSnapTarget && (
+                <polygon
+                  points={`${cx},${el.y - 6} ${el.x + el.width + 6},${cy} ${cx},${el.y + el.height + 6} ${el.x - 6},${cy}`}
+                  fill="#1B4DFF"
+                  fillOpacity="0.07"
+                  stroke="#1B4DFF"
+                  strokeWidth="1.5"
+                  strokeDasharray="4 3"
+                />
+              )}
+              <polygon
+                points={pts}
+                fill={fillToken(el.fill, darkMode)}
+                stroke={stroke}
+                strokeWidth={isSelected ? Math.max(sw, 2) : sw}
+                strokeLinejoin={el.edgeStyle === "sharp" ? "miter" : "round"}
+                strokeDasharray={dashArrayFor(el.strokeStyle, el.dashed)}
+              />
+              {editingElementId !== el.id && lines.length > 0 && (
+                <text
+                  x={cx}
+                  y={cy + 5 - (lines.length - 1) * 9}
+                  textAnchor="middle"
+                  fill={textDefault}
+                  fontSize="13.5"
+                  fontWeight="500"
+                  className="font-sans select-none"
+                >
+                  {lines.map((line, idx) => (
+                    <tspan key={idx} x={cx} dy={idx === 0 ? 0 : 18}>
+                      {line}
+                    </tspan>
+                  ))}
+                </text>
+              )}
+            </g>
+          );
+        }
+
         if (el.type === "ellipse") {
           const cx = el.x + el.width / 2;
           const cy = el.y + el.height / 2;
           const lines = (el.label ?? "").split("\n").filter(Boolean);
+          const sw = el.strokeWidth ?? 1.45;
           return (
-            <g key={el.id}>
+            <g key={el.id} opacity={opacity}>
               {isSnapTarget && (
                 <ellipse
                   cx={cx}
@@ -226,16 +326,17 @@ export function WhiteboardElementsLayer({
                 cy={cy}
                 rx={Math.max(el.width / 2, 1)}
                 ry={Math.max(el.height / 2, 1)}
-                fill={fillToken(el.fill)}
+                fill={fillToken(el.fill, darkMode)}
                 stroke={stroke}
-                strokeWidth={isSelected ? 2 : 1.45}
+                strokeWidth={isSelected ? Math.max(sw, 2) : sw}
+                strokeDasharray={dashArrayFor(el.strokeStyle)}
               />
               {editingElementId !== el.id && lines.length > 0 && (
                 <text
                   x={cx}
                   y={cy + 5 - (lines.length - 1) * 9}
                   textAnchor="middle"
-                  fill={el.stroke === "cobalt" ? "#102882" : "#1B1A17"}
+                  fill={textDefault}
                   fontSize="14"
                   fontWeight="500"
                   className="font-sans select-none"
@@ -265,7 +366,7 @@ export function WhiteboardElementsLayer({
                 ? "font-sans italic"
                 : "font-sans";
           return (
-            <g key={el.id}>
+            <g key={el.id} opacity={opacity}>
               <text
                 x={el.x}
                 y={el.y + fontSize}
@@ -287,12 +388,13 @@ export function WhiteboardElementsLayer({
         if (el.type === "freehand") {
           const d = pointsToSmoothPath(el.points);
           return (
-            <g key={el.id}>
+            <g key={el.id} opacity={opacity}>
               <path
                 d={d}
                 fill="none"
                 stroke={stroke}
                 strokeWidth={el.strokeWidth ?? 2}
+                strokeDasharray={dashArrayFor(el.strokeStyle)}
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
@@ -306,19 +408,24 @@ export function WhiteboardElementsLayer({
         const midY = (start.y + end.y) / 2;
         const label = el.label?.trim();
         const labelWidth = label ? Math.max(label.length * 6.6 + 16, 62) : 0;
+        const sw = el.strokeWidth ?? 1.65;
 
         return (
-          <g key={el.id}>
+          <g key={el.id} opacity={opacity}>
             <line
               x1={start.x}
               y1={start.y}
               x2={end.x}
               y2={end.y}
               stroke={stroke}
-              strokeWidth={isSelected ? 2.2 : 1.65}
-              strokeDasharray={el.dashed ? "6 4" : undefined}
+              strokeWidth={isSelected ? Math.max(sw, 2.2) : sw}
+              strokeDasharray={dashArrayFor(el.strokeStyle, el.dashed)}
               strokeLinecap="round"
-              markerEnd={`url(#${idPrefix}-arrow-${markerColor})`}
+              markerEnd={
+                el.noArrowhead
+                  ? undefined
+                  : `url(#${idPrefix}-arrow-${markerColor})`
+              }
             />
             {editingElementId !== el.id && label && (
               <g transform={`translate(${midX - labelWidth / 2}, ${midY - 11})`}>
@@ -326,7 +433,7 @@ export function WhiteboardElementsLayer({
                   width={labelWidth}
                   height="22"
                   rx="3"
-                  fill="#FCFBF8"
+                  fill={labelBg}
                   stroke={stroke}
                   strokeWidth={isSelected ? 1.3 : 1}
                 />

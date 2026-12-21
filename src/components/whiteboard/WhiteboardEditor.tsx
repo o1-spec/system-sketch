@@ -56,9 +56,14 @@ import { AccountMenu } from "@/components/auth/AccountMenu";
 import { ToastBanner } from "@/components/ui/ToastBanner";
 import { BoardReader } from "./BoardReader";
 import {
+  downloadBoardPng,
+  downloadBoardSvg,
+} from "@/lib/whiteboard-export";
+import {
   duplicateElements,
   expandSelectionWithGroups,
   groupElements,
+  reorderElements,
   ungroupElements,
 } from "@/lib/whiteboard-selection-ops";
 import { MermaidImportDialog } from "./MermaidImportDialog";
@@ -98,7 +103,7 @@ type InteractionState =
     }
   | {
       kind: "draw-shape";
-      shapeType: "rectangle" | "ellipse";
+      shapeType: "rectangle" | "diamond" | "ellipse";
       elementId: string;
       startWorld: Point;
       baseBoard: BoardState;
@@ -171,13 +176,47 @@ function eraseElementsFromBoard(
 const TOOL_ITEMS: { id: WhiteboardTool; label: string; shortcut: string }[] = [
   { id: "select", label: "Select", shortcut: "V" },
   { id: "pan", label: "Pan", shortcut: "H" },
-  { id: "rectangle", label: "Rectangle", shortcut: "R" },
+  { id: "rectangle", label: "Rect", shortcut: "R" },
+  { id: "diamond", label: "Diamond", shortcut: "D" },
   { id: "ellipse", label: "Ellipse", shortcut: "O" },
   { id: "arrow", label: "Arrow", shortcut: "A" },
+  { id: "line", label: "Line", shortcut: "L" },
   { id: "freehand", label: "Draw", shortcut: "P" },
   { id: "eraser", label: "Eraser", shortcut: "E" },
   { id: "text", label: "Text", shortcut: "T" },
 ];
+
+const STROKE_PALETTE: { id: ElementStrokeColor; label: string; bg: string }[] = [
+  { id: "ink", label: "Charcoal", bg: "bg-[#1B1A17]" },
+  { id: "cobalt", label: "Cobalt", bg: "bg-[#1B4DFF]" },
+  { id: "emerald", label: "Emerald", bg: "bg-[#0F766E]" },
+  { id: "amber", label: "Amber", bg: "bg-[#D97706]" },
+  { id: "coral", label: "Coral", bg: "bg-[#DC2626]" },
+  { id: "muted", label: "Muted", bg: "bg-[#7E786C]" },
+];
+
+const FILL_PALETTE: {
+  id:
+    | "sheet"
+    | "paper"
+    | "cobalt-tint"
+    | "emerald-tint"
+    | "amber-tint"
+    | "coral-tint"
+    | "none";
+  label: string;
+  bg: string;
+}[] = [
+  { id: "sheet", label: "Sheet", bg: "bg-[#FCFBF8]" },
+  { id: "paper", label: "Paper", bg: "bg-[#F7F4EE]" },
+  { id: "cobalt-tint", label: "Cobalt tint", bg: "bg-[#EEF3FF]" },
+  { id: "emerald-tint", label: "Emerald tint", bg: "bg-[#ECFDF5]" },
+  { id: "amber-tint", label: "Amber tint", bg: "bg-[#FFFBEB]" },
+  { id: "coral-tint", label: "Coral tint", bg: "bg-[#FEF2F2]" },
+  { id: "none", label: "Transparent", bg: "bg-transparent" },
+];
+
+const WB_DARK_KEY = "ss_wb_dark_v1";
 
 function ToolIcon({ tool }: { tool: WhiteboardTool }) {
   switch (tool) {
@@ -199,6 +238,12 @@ function ToolIcon({ tool }: { tool: WhiteboardTool }) {
           <rect x="2.5" y="3.5" width="11" height="9" rx="1.5" />
         </svg>
       );
+    case "diamond":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+          <polygon points="8,2 14,8 8,14 2,8" />
+        </svg>
+      );
     case "ellipse":
       return (
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className="h-3.5 w-3.5" aria-hidden="true">
@@ -209,6 +254,12 @@ function ToolIcon({ tool }: { tool: WhiteboardTool }) {
       return (
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
           <path d="M3 13L13 3M7.5 3H13V8.5" />
+        </svg>
+      );
+    case "line":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" className="h-3.5 w-3.5" aria-hidden="true">
+          <path d="M3 13L13 3" />
         </svg>
       );
     case "freehand":
@@ -318,6 +369,37 @@ export function WhiteboardEditor({
     right: number;
   } | null>(null);
   const [mermaidOpen, setMermaidOpen] = useState(false);
+  const [toolLocked, setToolLocked] = useState(false);
+  const [darkCanvas, setDarkCanvas] = useState(false);
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => {
+      try {
+        const isDark = window.localStorage.getItem(WB_DARK_KEY) === "1";
+        if (isDark) {
+          setDarkCanvas(true);
+          document.documentElement.dataset.theme = "dark";
+        }
+      } catch {
+        return;
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, []);
+
+  const toggleDarkCanvas = useCallback(() => {
+    setDarkCanvas((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(WB_DARK_KEY, next ? "1" : "0");
+      } catch {
+        document.documentElement.dataset.theme = next ? "dark" : "light";
+        return next;
+      }
+      document.documentElement.dataset.theme = next ? "dark" : "light";
+      return next;
+    });
+  }, []);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -1198,6 +1280,23 @@ export function WhiteboardEditor({
     setToastMessage(`Grouped ${selectedIds.size} objects`);
   }, [selectedIds, commit]);
 
+  const reorderSelected = useCallback(
+    (dir: "back" | "backward" | "forward" | "front") => {
+      if (selectedIds.size === 0) return;
+      const expanded = expandSelectionWithGroups(
+        boardRef.current.elements,
+        selectedIds
+      );
+      const nextElements = reorderElements(
+        boardRef.current.elements,
+        expanded,
+        dir
+      );
+      commit((prev) => ({ ...prev, elements: nextElements }));
+    },
+    [selectedIds, commit]
+  );
+
   const ungroupSelected = useCallback(() => {
     if (selectedIds.size === 0) return;
     const nextElements = ungroupElements(boardRef.current.elements, selectedIds);
@@ -1297,8 +1396,10 @@ export function WhiteboardEditor({
         if (key === "v") setTool("select");
         else if (key === "h") setTool("pan");
         else if (key === "r") setTool("rectangle");
+        else if (key === "d") setTool("diamond");
         else if (key === "o") setTool("ellipse");
         else if (key === "a") setTool("arrow");
+        else if (key === "l") setTool("line");
         else if (key === "p") setTool("freehand");
         else if (key === "e") setTool("eraser");
         else if (key === "t") setTool("text");
@@ -1506,8 +1607,18 @@ export function WhiteboardEditor({
         return;
       }
 
-      if (effectiveTool === "rectangle" || effectiveTool === "ellipse") {
-        const id = createId(effectiveTool === "rectangle" ? "rect" : "ellipse");
+      if (
+        effectiveTool === "rectangle" ||
+        effectiveTool === "diamond" ||
+        effectiveTool === "ellipse"
+      ) {
+        const prefix =
+          effectiveTool === "rectangle"
+            ? "rect"
+            : effectiveTool === "diamond"
+              ? "diamond"
+              : "ellipse";
+        const id = createId(prefix);
         const baseBoard = boardRef.current;
         const newShape: WhiteboardElement =
           effectiveTool === "rectangle"
@@ -1522,17 +1633,29 @@ export function WhiteboardEditor({
                 fill: "sheet",
                 stroke: activeColor,
               }
-            : {
-                id,
-                type: "ellipse",
-                x: world.x,
-                y: world.y,
-                width: 1,
-                height: 1,
-                label: "",
-                fill: "sheet",
-                stroke: activeColor,
-              };
+            : effectiveTool === "diamond"
+              ? {
+                  id,
+                  type: "diamond",
+                  x: world.x,
+                  y: world.y,
+                  width: 1,
+                  height: 1,
+                  label: "",
+                  fill: "sheet",
+                  stroke: activeColor,
+                }
+              : {
+                  id,
+                  type: "ellipse",
+                  x: world.x,
+                  y: world.y,
+                  width: 1,
+                  height: 1,
+                  label: "",
+                  fill: "sheet",
+                  stroke: activeColor,
+                };
 
         setLive((prev) => ({
           ...prev,
@@ -1549,8 +1672,8 @@ export function WhiteboardEditor({
         return;
       }
 
-      if (effectiveTool === "arrow") {
-        const id = createId("arrow");
+      if (effectiveTool === "arrow" || effectiveTool === "line") {
+        const id = createId(effectiveTool === "line" ? "line" : "arrow");
         const baseBoard = boardRef.current;
         const startShape = findShapeAtPoint(world, baseBoard.elements, 14);
         const newArrow: ArrowElement = {
@@ -1563,6 +1686,7 @@ export function WhiteboardEditor({
             : null,
           endBinding: null,
           label: "",
+          noArrowhead: effectiveTool === "line" ? true : undefined,
           stroke: activeColor,
         };
         setSnapTargetId(startShape?.id ?? null);
@@ -1848,7 +1972,12 @@ export function WhiteboardEditor({
           ...state.baseBoard,
           elements: state.baseBoard.elements.map((el) => {
             if (!state.selectedIds.has(el.id)) return el;
-            if (el.type === "rectangle" || el.type === "ellipse" || el.type === "text") {
+            if (
+              el.type === "rectangle" ||
+              el.type === "diamond" ||
+              el.type === "ellipse" ||
+              el.type === "text"
+            ) {
               return { ...el, x: el.x + dx, y: el.y + dy };
             }
             if (el.type === "freehand") {
@@ -2018,7 +2147,7 @@ export function WhiteboardEditor({
           };
         }
         commitWithBase(state.baseBoard, nextBoard);
-        setTool("select");
+        if (!toolLocked) setTool("select");
         return;
       }
 
@@ -2040,7 +2169,7 @@ export function WhiteboardEditor({
           setSelectedIds(new Set());
         } else {
           commitWithBase(state.baseBoard, current);
-          setTool("select");
+          if (!toolLocked) setTool("select");
         }
         return;
       }
@@ -2081,6 +2210,7 @@ export function WhiteboardEditor({
       openStepDraft,
       commitWithBase,
       setLive,
+      toolLocked,
     ]
   );
 
@@ -2463,16 +2593,28 @@ export function WhiteboardEditor({
               );
             })}
 
+            <button
+              type="button"
+              onClick={() => setToolLocked((v) => !v)}
+              aria-pressed={toolLocked}
+              title={
+                toolLocked
+                  ? "Tool locked — stays active after drawing"
+                  : "Lock active drawing tool"
+              }
+              className={`inline-flex h-8 shrink-0 cursor-pointer items-center justify-center rounded-sm border px-2 font-mono text-[11px] transition-colors ${
+                toolLocked
+                  ? "border-cobalt bg-cobalt-tint text-cobalt"
+                  : "border-rule-strong bg-sheet text-ink-muted hover:border-ink hover:text-ink"
+              }`}
+            >
+              {toolLocked ? "Locked" : "Lock"}
+            </button>
+
             <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-rule-strong" />
 
             <div className="flex shrink-0 items-center gap-1" role="group" aria-label="Ink color">
-              {(
-                [
-                  { id: "ink", label: "Charcoal ink", bg: "bg-[#1B1A17]" },
-                  { id: "cobalt", label: "Cobalt accent", bg: "bg-[#1B4DFF]" },
-                  { id: "muted", label: "Muted pencil", bg: "bg-[#7E786C]" },
-                ] as const
-              ).map((swatch) => (
+              {STROKE_PALETTE.map((swatch) => (
                 <button
                   key={swatch.id}
                   type="button"
@@ -2486,10 +2628,28 @@ export function WhiteboardEditor({
                       : "border-transparent hover:border-rule-strong"
                   }`}
                 >
-                  <span className={`h-3 w-3 rounded-full ${swatch.bg}`} />
+                  <span
+                    className={`h-3 w-3 rounded-full ${
+                      swatch.id === "ink" && darkCanvas ? "bg-[#F3F0E8]" : swatch.bg
+                    }`}
+                  />
                 </button>
               ))}
             </div>
+
+            <button
+              type="button"
+              onClick={toggleDarkCanvas}
+              aria-pressed={darkCanvas}
+              title={darkCanvas ? "Switch to warm paper canvas" : "Switch to dark canvas"}
+              className={`inline-flex h-8 shrink-0 cursor-pointer items-center justify-center rounded-sm border px-2 font-mono text-[11px] transition-colors ${
+                darkCanvas
+                  ? "border-cobalt bg-cobalt-tint text-cobalt"
+                  : "border-rule-strong bg-sheet text-ink-muted hover:border-ink hover:text-ink"
+              }`}
+            >
+              {darkCanvas ? "☀" : "☾"}
+            </button>
 
             <div className="shrink-0 pl-1">
               <button
@@ -2826,16 +2986,22 @@ export function WhiteboardEditor({
             onWheel={handleWheel}
             className={`block h-full w-full touch-none select-none ${canvasCursorClass}`}
           >
-            <WhiteboardDefs idPrefix={idPrefix} />
+            <WhiteboardDefs idPrefix={idPrefix} darkMode={darkCanvas} />
 
-            <rect x="0" y="0" width={viewport.width} height={viewport.height} fill="#FCFBF8" />
+            <rect
+              x="0"
+              y="0"
+              width={viewport.width}
+              height={viewport.height}
+              fill={darkCanvas ? "#141413" : "#FCFBF8"}
+            />
             <rect
               x="0"
               y="0"
               width={viewport.width}
               height={viewport.height}
               filter={`url(#${idPrefix}-paper-grain)`}
-              opacity="0.04"
+              opacity={darkCanvas ? "0.025" : "0.04"}
             />
 
             <g transform={`translate(${camera.x}, ${camera.y}) scale(${camera.zoom})`}>
@@ -2853,6 +3019,7 @@ export function WhiteboardEditor({
                 selectedIds={isPreviewing ? undefined : selectedIds}
                 snapTargetId={snapTargetId}
                 editingElementId={inlineEditId}
+                darkMode={darkCanvas}
                 activeFocusRect={displayedFocusRect}
                 activeStepBadge={displayedStepBadge}
               />
@@ -3155,6 +3322,7 @@ export function WhiteboardEditor({
                     </div>
 
                     {(singleSelected.type === "rectangle" ||
+                      singleSelected.type === "diamond" ||
                       singleSelected.type === "ellipse") && (
                       <div>
                         <label
@@ -3240,35 +3408,215 @@ export function WhiteboardEditor({
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between border-t border-rule pt-2">
-                      <span className="font-mono text-[10px] text-ink-subtle">Ink</span>
-                      <div className="flex items-center gap-1.5">
-                        {(
-                          [
-                            { id: "ink", bg: "bg-[#1B1A17]" },
-                            { id: "cobalt", bg: "bg-[#1B4DFF]" },
-                            { id: "muted", bg: "bg-[#7E786C]" },
-                          ] as const
-                        ).map((c) => (
-                          <button
-                            key={c.id}
-                            type="button"
-                            aria-label={`Set stroke to ${c.id}`}
-                            onClick={() =>
-                              updateElementImmediate(singleSelected.id, (el) => ({
-                                ...el,
-                                stroke: c.id,
-                              }))
-                            }
-                            className={`flex h-6 w-6 cursor-pointer items-center justify-center rounded-xs border ${
-                              singleSelected.stroke === c.id
-                                ? "border-cobalt bg-cobalt-tint"
-                                : "border-rule bg-sheet"
-                            }`}
-                          >
-                            <span className={`h-2.5 w-2.5 rounded-full ${c.bg}`} />
-                          </button>
-                        ))}
+                    <div className="space-y-2 border-t border-rule pt-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] text-ink-subtle">Stroke</span>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {STROKE_PALETTE.map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              aria-label={`Set stroke to ${c.label}`}
+                              onClick={() =>
+                                updateElementImmediate(singleSelected.id, (el) => ({
+                                  ...el,
+                                  stroke: c.id,
+                                }))
+                              }
+                              className={`flex h-5 w-5 cursor-pointer items-center justify-center rounded-xs border ${
+                                singleSelected.stroke === c.id
+                                  ? "border-cobalt bg-cobalt-tint"
+                                  : "border-rule bg-sheet"
+                              }`}
+                            >
+                              <span
+                                className={`h-2.5 w-2.5 rounded-full ${
+                                  c.id === "ink" && darkCanvas ? "bg-[#F3F0E8]" : c.bg
+                                }`}
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {isShapeElement(singleSelected) && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] text-ink-subtle">Fill</span>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {FILL_PALETTE.map((f) => (
+                              <button
+                                key={f.id}
+                                type="button"
+                                aria-label={`Set fill to ${f.label}`}
+                                onClick={() =>
+                                  updateElementImmediate(singleSelected.id, (el) =>
+                                    isShapeElement(el) ? { ...el, fill: f.id } : el
+                                  )
+                                }
+                                className={`flex h-5 w-5 cursor-pointer items-center justify-center rounded-xs border ${
+                                  (singleSelected.fill ?? "sheet") === f.id
+                                    ? "border-cobalt ring-1 ring-cobalt"
+                                    : "border-rule-strong"
+                                } ${f.bg}`}
+                              >
+                                {f.id === "none" && (
+                                  <span className="font-mono text-[9px] text-ink-subtle">/</span>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] text-ink-subtle">Width</span>
+                        <div className="grid grid-cols-3 gap-1">
+                          {(
+                            [
+                              [1.5, "Thin"],
+                              [2.25, "Med"],
+                              [3.25, "Bold"],
+                            ] as const
+                          ).map(([w, lbl]) => (
+                            <button
+                              key={lbl}
+                              type="button"
+                              onClick={() =>
+                                updateElementImmediate(singleSelected.id, (el) => ({
+                                  ...el,
+                                  strokeWidth: w,
+                                }))
+                              }
+                              className={`cursor-pointer rounded-xs border px-1.5 py-0.5 font-mono text-[9.5px] ${
+                                (singleSelected.strokeWidth ?? 1.5) === w
+                                  ? "border-cobalt bg-cobalt-tint text-cobalt"
+                                  : "border-rule bg-sheet text-ink-muted"
+                              }`}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] text-ink-subtle">Style</span>
+                        <div className="grid grid-cols-3 gap-1">
+                          {(
+                            [
+                              ["solid", "Solid"],
+                              ["dashed", "Dash"],
+                              ["dotted", "Dot"],
+                            ] as const
+                          ).map(([st, lbl]) => (
+                            <button
+                              key={st}
+                              type="button"
+                              onClick={() =>
+                                updateElementImmediate(singleSelected.id, (el) => ({
+                                  ...el,
+                                  strokeStyle: st,
+                                  ...(el.type === "arrow" || el.type === "rectangle" || el.type === "diamond"
+                                    ? { dashed: st === "dashed" }
+                                    : {}),
+                                }))
+                              }
+                              className={`cursor-pointer rounded-xs border px-1.5 py-0.5 font-mono text-[9.5px] ${
+                                (singleSelected.strokeStyle ??
+                                  ((singleSelected.type === "arrow" ||
+                                    singleSelected.type === "rectangle" ||
+                                    singleSelected.type === "diamond") &&
+                                  singleSelected.dashed
+                                    ? "dashed"
+                                    : "solid")) === st
+                                  ? "border-cobalt bg-cobalt-tint text-cobalt"
+                                  : "border-rule bg-sheet text-ink-muted"
+                              }`}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {(singleSelected.type === "rectangle" ||
+                        singleSelected.type === "diamond") && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] text-ink-subtle">Edges</span>
+                          <div className="grid grid-cols-2 gap-1">
+                            {(
+                              [
+                                ["rounded", "Round"],
+                                ["sharp", "Sharp"],
+                              ] as const
+                            ).map(([ed, lbl]) => (
+                              <button
+                                key={ed}
+                                type="button"
+                                onClick={() =>
+                                  updateElementImmediate(singleSelected.id, (el) =>
+                                    el.type === "rectangle" || el.type === "diamond"
+                                      ? { ...el, edgeStyle: ed }
+                                      : el
+                                  )
+                                }
+                                className={`cursor-pointer rounded-xs border px-2 py-0.5 font-mono text-[9.5px] ${
+                                  (singleSelected.edgeStyle ?? "rounded") === ed
+                                    ? "border-cobalt bg-cobalt-tint text-cobalt"
+                                    : "border-rule bg-sheet text-ink-muted"
+                                }`}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] text-ink-subtle">
+                          Opacity {Math.round((singleSelected.opacity ?? 1) * 100)}%
+                        </span>
+                        <input
+                          type="range"
+                          min={10}
+                          max={100}
+                          step={10}
+                          aria-label="Opacity"
+                          value={Math.round((singleSelected.opacity ?? 1) * 100)}
+                          onChange={(e) =>
+                            updateElementImmediate(singleSelected.id, (el) => ({
+                              ...el,
+                              opacity: Number(e.target.value) / 100,
+                            }))
+                          }
+                          className="w-24 accent-cobalt"
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] text-ink-subtle">Layers</span>
+                        <div className="grid grid-cols-4 gap-1">
+                          {(
+                            [
+                              ["back", "⤓", "Send to back"],
+                              ["backward", "↓", "Send backward"],
+                              ["forward", "↑", "Bring forward"],
+                              ["front", "⤒", "Bring to front"],
+                            ] as const
+                          ).map(([dir, icon, title]) => (
+                            <button
+                              key={dir}
+                              type="button"
+                              title={title}
+                              aria-label={title}
+                              onClick={() => reorderSelected(dir)}
+                              className="cursor-pointer rounded-xs border border-rule bg-sheet px-1.5 py-0.5 font-mono text-[10px] text-ink hover:border-cobalt hover:text-cobalt"
+                            >
+                              {icon}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
 
@@ -3688,6 +4036,37 @@ export function WhiteboardEditor({
             >
               <span>From Mermaid</span>
               <span className="font-mono text-[10px] text-ink-subtle">{"{}"}</span>
+            </button>
+            <div className="my-1 h-px bg-rule" />
+            <button
+              type="button"
+              role="menuitem"
+              onClick={async () => {
+                setInsertMenuPos(null);
+                const ok = await downloadBoardPng(
+                  board.elements,
+                  boardTitle,
+                  darkCanvas
+                );
+                setToastMessage(ok ? "Exported PNG (2×)" : "PNG export failed");
+              }}
+              className="flex w-full cursor-pointer items-center justify-between rounded-xs px-2.5 py-1.5 text-left text-xs text-ink hover:bg-paper hover:text-cobalt"
+            >
+              <span>Export PNG (2×)</span>
+              <span className="font-mono text-[10px] text-ink-subtle">.png</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setInsertMenuPos(null);
+                downloadBoardSvg(board.elements, boardTitle, darkCanvas);
+                setToastMessage("Exported SVG");
+              }}
+              className="flex w-full cursor-pointer items-center justify-between rounded-xs px-2.5 py-1.5 text-left text-xs text-ink hover:bg-paper hover:text-cobalt"
+            >
+              <span>Export SVG</span>
+              <span className="font-mono text-[10px] text-ink-subtle">.svg</span>
             </button>
           </div>
         </>

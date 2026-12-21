@@ -1,0 +1,282 @@
+import {
+  getSelectionBounds,
+  pointsToSmoothPath,
+  resolveArrowEndpoints,
+} from "@/lib/whiteboard-geometry";
+import type {
+  ElementFillColor,
+  ElementStrokeColor,
+  ElementStrokeStyle,
+  WhiteboardElement,
+} from "@/types/whiteboard";
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function resolveStrokeColor(
+  color: ElementStrokeColor,
+  darkMode: boolean
+): string {
+  switch (color) {
+    case "cobalt":
+      return darkMode ? "#6C93FF" : "#1B4DFF";
+    case "emerald":
+      return darkMode ? "#34D399" : "#0F766E";
+    case "amber":
+      return darkMode ? "#FBBF24" : "#D97706";
+    case "coral":
+      return darkMode ? "#F87171" : "#DC2626";
+    case "muted":
+      return darkMode ? "#A8A29E" : "#7E786C";
+    case "ink":
+    default:
+      return darkMode ? "#F5F2EB" : "#1B1A17";
+  }
+}
+
+function resolveFillColor(
+  fill: ElementFillColor | undefined,
+  darkMode: boolean
+): string {
+  switch (fill) {
+    case "none":
+      return "none";
+    case "paper":
+      return darkMode ? "#1E1D1A" : "#F7F4EE";
+    case "cobalt-tint":
+      return darkMode ? "#1C2642" : "#EEF3FF";
+    case "emerald-tint":
+      return darkMode ? "#132E28" : "#ECFDF5";
+    case "amber-tint":
+      return darkMode ? "#332613" : "#FFFBEB";
+    case "coral-tint":
+      return darkMode ? "#351A1A" : "#FEF2F2";
+    case "sheet":
+    default:
+      return darkMode ? "#262521" : "#FCFBF8";
+  }
+}
+
+function resolveDashArray(
+  style: ElementStrokeStyle | undefined,
+  legacyDashed?: boolean
+): string | null {
+  if (style === "dashed" || (!style && legacyDashed)) return "6 4";
+  if (style === "dotted") return "2 4";
+  return null;
+}
+
+export function exportBoardToSvgString(
+  elements: WhiteboardElement[],
+  options: { darkMode?: boolean; padding?: number } = {}
+): { svg: string; width: number; height: number } {
+  const darkMode = Boolean(options.darkMode);
+  const pad = options.padding ?? 48;
+  const bounds = getSelectionBounds(elements, elements) ?? {
+    x: 0,
+    y: 0,
+    width: 640,
+    height: 360,
+  };
+  const vx = Math.floor(bounds.x - pad);
+  const vy = Math.floor(bounds.y - pad);
+  const width = Math.ceil(bounds.width + pad * 2);
+  const height = Math.ceil(bounds.height + pad * 2);
+  const bg = darkMode ? "#141413" : "#F7F4EE";
+  const labelBg = darkMode ? "#1E1D1A" : "#FCFBF8";
+  const strokeColors: ElementStrokeColor[] = [
+    "ink",
+    "cobalt",
+    "emerald",
+    "amber",
+    "coral",
+    "muted",
+  ];
+
+  const markers = strokeColors
+    .map((c) => {
+      const hex = resolveStrokeColor(c, darkMode);
+      return `<marker id="exp-arrow-${c}" viewBox="0 0 10 10" refX="8.2" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1.5 1.8 L 8.5 5 L 1.5 8.2" fill="none" stroke="${hex}" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></marker>`;
+    })
+    .join("");
+
+  const body = elements
+    .map((el) => {
+      const stroke = resolveStrokeColor(el.stroke, darkMode);
+      const sw = el.strokeWidth ?? 1.65;
+      const op = el.opacity ?? 1;
+      const opAttr = op < 1 ? ` opacity="${op}"` : "";
+
+      if (el.type === "rectangle") {
+        const fill = resolveFillColor(el.fill, darkMode);
+        const dash = resolveDashArray(el.strokeStyle, el.dashed);
+        const rx = el.edgeStyle === "sharp" ? 0 : 6;
+        const lines = (el.label ?? "").split("\n").filter(Boolean);
+        const labelMarkup = lines.length
+          ? `<text x="${el.x + el.width / 2}" y="${el.y + el.height / 2 - ((lines.length - 1) * 18) / 2}" text-anchor="middle" dominant-baseline="central" fill="${stroke}" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="500">${lines
+              .map(
+                (l, idx) =>
+                  `<tspan x="${el.x + el.width / 2}" dy="${idx === 0 ? 0 : 18}">${escapeXml(l)}</tspan>`
+              )
+              .join("")}</text>`
+          : "";
+        return `<g${opAttr}><rect x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" rx="${rx}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>${labelMarkup}</g>`;
+      }
+
+      if (el.type === "diamond") {
+        const fill = resolveFillColor(el.fill, darkMode);
+        const dash = resolveDashArray(el.strokeStyle, el.dashed);
+        const cx = el.x + el.width / 2;
+        const cy = el.y + el.height / 2;
+        const pts = `${cx},${el.y} ${el.x + el.width},${cy} ${cx},${el.y + el.height} ${el.x},${cy}`;
+        const lines = (el.label ?? "").split("\n").filter(Boolean);
+        const labelMarkup = lines.length
+          ? `<text x="${cx}" y="${cy - ((lines.length - 1) * 18) / 2}" text-anchor="middle" dominant-baseline="central" fill="${stroke}" font-family="system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="500">${lines
+              .map(
+                (l, idx) =>
+                  `<tspan x="${cx}" dy="${idx === 0 ? 0 : 18}">${escapeXml(l)}</tspan>`
+              )
+              .join("")}</text>`
+          : "";
+        return `<g${opAttr}><polygon points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="${el.edgeStyle === "sharp" ? "miter" : "round"}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>${labelMarkup}</g>`;
+      }
+
+      if (el.type === "ellipse") {
+        const fill = resolveFillColor(el.fill, darkMode);
+        const dash = resolveDashArray(el.strokeStyle);
+        const cx = el.x + el.width / 2;
+        const cy = el.y + el.height / 2;
+        const lines = (el.label ?? "").split("\n").filter(Boolean);
+        const labelMarkup = lines.length
+          ? `<text x="${cx}" y="${cy - ((lines.length - 1) * 18) / 2}" text-anchor="middle" dominant-baseline="central" fill="${stroke}" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="500">${lines
+              .map(
+                (l, idx) =>
+                  `<tspan x="${cx}" dy="${idx === 0 ? 0 : 18}">${escapeXml(l)}</tspan>`
+              )
+              .join("")}</text>`
+          : "";
+        return `<g${opAttr}><ellipse cx="${cx}" cy="${cy}" rx="${el.width / 2}" ry="${el.height / 2}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>${labelMarkup}</g>`;
+      }
+
+      if (el.type === "text") {
+        const fontSize = el.fontSize ?? 16;
+        const lineHeight = fontSize * 1.45;
+        const lines = el.text.split("\n");
+        const font =
+          el.variant === "mono"
+            ? "ui-monospace, SFMono-Regular, monospace"
+            : "system-ui, -apple-system, sans-serif";
+        return `<g${opAttr}><text x="${el.x}" y="${el.y + fontSize}" fill="${stroke}" font-family="${font}" font-size="${fontSize}">${lines
+          .map(
+            (l, idx) =>
+              `<tspan x="${el.x}" dy="${idx === 0 ? 0 : lineHeight}">${escapeXml(l || " ")}</tspan>`
+          )
+          .join("")}</text></g>`;
+      }
+
+      if (el.type === "freehand") {
+        const d = pointsToSmoothPath(el.points);
+        const dash = resolveDashArray(el.strokeStyle);
+        return `<g${opAttr}><path d="${d}" fill="none" stroke="${stroke}" stroke-width="${el.strokeWidth ?? 2}" stroke-linecap="round" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ""}/></g>`;
+      }
+
+      const { start, end } = resolveArrowEndpoints(el, elements);
+      const dash = resolveDashArray(el.strokeStyle, el.dashed);
+      const midX = (start.x + end.x) / 2;
+      const midY = (start.y + end.y) / 2;
+      const label = el.label?.trim();
+      const labelWidth = label ? Math.max(label.length * 6.6 + 16, 62) : 0;
+      const markerAttr = el.noArrowhead
+        ? ""
+        : ` marker-end="url(#exp-arrow-${el.stroke})"`;
+      const labelMarkup = label
+        ? `<g transform="translate(${midX - labelWidth / 2}, ${midY - 11})"><rect width="${labelWidth}" height="22" rx="3" fill="${labelBg}" stroke="${stroke}" stroke-width="1"/><text x="${labelWidth / 2}" y="14.5" text-anchor="middle" fill="${stroke}" font-family="ui-monospace, SFMono-Regular, monospace" font-size="10.5" font-weight="500">${escapeXml(label)}</text></g>`
+        : "";
+      return `<g${opAttr}><line x1="${start.x}" y1="${start.y}" x2="${end.x}" y2="${end.y}" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ""}${markerAttr}/>${labelMarkup}</g>`;
+    })
+    .join("");
+
+  const svg = `<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${vx} ${vy} ${width} ${height}"><defs>${markers}</defs><rect x="${vx}" y="${vy}" width="${width}" height="${height}" fill="${bg}"/>${body}</svg>`;
+
+  return { svg, width, height };
+}
+
+function safeFileName(title: string, ext: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return `${slug || "system-sketch"}.${ext}`;
+}
+
+export function downloadBoardSvg(
+  elements: WhiteboardElement[],
+  title: string,
+  darkMode = false
+): void {
+  const { svg } = exportBoardToSvgString(elements, { darkMode });
+  const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = safeFileName(title, "svg");
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function downloadBoardPng(
+  elements: WhiteboardElement[],
+  title: string,
+  darkMode = false,
+  scale = 2
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    const { svg, width, height } = exportBoardToSvgString(elements, { darkMode });
+    const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(width * scale));
+        canvas.height = Math.max(1, Math.round(height * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          URL.revokeObjectURL(url);
+          resolve(false);
+          return;
+        }
+        ctx.scale(scale, scale);
+        ctx.drawImage(img, 0, 0, width, height);
+        URL.revokeObjectURL(url);
+        canvas.toBlob((pngBlob) => {
+          if (!pngBlob) {
+            resolve(false);
+            return;
+          }
+          const pngUrl = URL.createObjectURL(pngBlob);
+          const a = document.createElement("a");
+          a.href = pngUrl;
+          a.download = safeFileName(title, "png");
+          a.click();
+          URL.revokeObjectURL(pngUrl);
+          resolve(true);
+        }, "image/png");
+      } catch {
+        URL.revokeObjectURL(url);
+        resolve(false);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(false);
+    };
+    img.src = url;
+  });
+}

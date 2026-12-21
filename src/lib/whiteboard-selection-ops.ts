@@ -82,7 +82,12 @@ export function duplicateElements(
     const newId = idMap.get(el.id)!;
     const newGroupId = el.groupId ? groupMap.get(el.groupId) : undefined;
 
-    if (el.type === "rectangle" || el.type === "ellipse" || el.type === "text") {
+    if (
+      el.type === "rectangle" ||
+      el.type === "diamond" ||
+      el.type === "ellipse" ||
+      el.type === "text"
+    ) {
       return {
         ...el,
         id: newId,
@@ -132,4 +137,45 @@ export function duplicateElements(
     nextElements: [...elements, ...copies],
     newSelectedIds: new Set(copies.map((c) => c.id)),
   };
+}
+
+export function reorderElements(
+  elements: WhiteboardElement[],
+  selectedIds: Set<string>,
+  direction: "back" | "backward" | "forward" | "front"
+): WhiteboardElement[] {
+  if (selectedIds.size === 0) return elements;
+  const next = [...elements];
+
+  if (direction === "back") {
+    const picked = next.filter((el) => selectedIds.has(el.id));
+    const rest = next.filter((el) => !selectedIds.has(el.id));
+    return [...picked, ...rest];
+  }
+
+  if (direction === "front") {
+    const picked = next.filter((el) => selectedIds.has(el.id));
+    const rest = next.filter((el) => !selectedIds.has(el.id));
+    return [...rest, ...picked];
+  }
+
+  if (direction === "backward") {
+    for (let i = 1; i < next.length; i += 1) {
+      if (selectedIds.has(next[i].id) && !selectedIds.has(next[i - 1].id)) {
+        const tmp = next[i - 1];
+        next[i - 1] = next[i];
+        next[i] = tmp;
+      }
+    }
+    return next;
+  }
+
+  for (let i = next.length - 2; i >= 0; i -= 1) {
+    if (selectedIds.has(next[i].id) && !selectedIds.has(next[i + 1].id)) {
+      const tmp = next[i + 1];
+      next[i + 1] = next[i];
+      next[i] = tmp;
+    }
+  }
+  return next;
 }

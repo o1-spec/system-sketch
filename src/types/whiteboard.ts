@@ -2,14 +2,33 @@ export type WhiteboardTool =
   | "select"
   | "pan"
   | "rectangle"
+  | "diamond"
   | "ellipse"
-  | "text"
   | "arrow"
+  | "line"
   | "freehand"
   | "eraser"
+  | "text"
   | "frame";
 
-export type ElementStrokeColor = "ink" | "cobalt" | "muted";
+export type ElementStrokeColor =
+  | "ink"
+  | "cobalt"
+  | "emerald"
+  | "amber"
+  | "coral"
+  | "muted";
+
+export type ElementFillColor =
+  | "sheet"
+  | "paper"
+  | "cobalt-tint"
+  | "emerald-tint"
+  | "amber-tint"
+  | "coral-tint"
+  | "none";
+
+export type ElementStrokeStyle = "solid" | "dashed" | "dotted";
 
 export interface Point {
   x: number;
@@ -31,7 +50,6 @@ export interface Camera {
 
 export interface ArrowBinding {
   elementId: string;
-
   rx: number;
   ry: number;
 }
@@ -40,6 +58,9 @@ interface BaseElement {
   id: string;
   stroke: ElementStrokeColor;
   groupId?: string;
+  strokeWidth?: number;
+  strokeStyle?: ElementStrokeStyle;
+  opacity?: number;
 }
 
 export interface RectangleElement extends BaseElement {
@@ -49,8 +70,21 @@ export interface RectangleElement extends BaseElement {
   width: number;
   height: number;
   label?: string;
-  fill?: "sheet" | "paper" | "cobalt-tint" | "none";
+  fill?: ElementFillColor;
   dashed?: boolean;
+  edgeStyle?: "rounded" | "sharp";
+}
+
+export interface DiamondElement extends BaseElement {
+  type: "diamond";
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  label?: string;
+  fill?: ElementFillColor;
+  dashed?: boolean;
+  edgeStyle?: "rounded" | "sharp";
 }
 
 export interface EllipseElement extends BaseElement {
@@ -60,7 +94,7 @@ export interface EllipseElement extends BaseElement {
   width: number;
   height: number;
   label?: string;
-  fill?: "sheet" | "paper" | "cobalt-tint" | "none";
+  fill?: ElementFillColor;
 }
 
 export interface TextElement extends BaseElement {
@@ -82,6 +116,7 @@ export interface ArrowElement extends BaseElement {
   endBinding?: ArrowBinding | null;
   label?: string;
   dashed?: boolean;
+  noArrowhead?: boolean;
 }
 
 export interface FreehandElement extends BaseElement {
@@ -92,6 +127,7 @@ export interface FreehandElement extends BaseElement {
 
 export type WhiteboardElement =
   | RectangleElement
+  | DiamondElement
   | EllipseElement
   | TextElement
   | ArrowElement

@@ -4,7 +4,9 @@ import {
 } from "lz-string";
 import type {
   ArrowBinding,
+  ElementFillColor,
   ElementStrokeColor,
+  ElementStrokeStyle,
   GuidedStep,
   Point,
   Rect,
@@ -142,7 +144,18 @@ function isFiniteNum(v: unknown): v is number {
 }
 
 function isValidStroke(v: unknown): v is ElementStrokeColor {
-  return v === "ink" || v === "cobalt" || v === "muted";
+  return (
+    v === "ink" ||
+    v === "cobalt" ||
+    v === "emerald" ||
+    v === "amber" ||
+    v === "coral" ||
+    v === "muted"
+  );
+}
+
+function isValidStrokeStyle(v: unknown): v is ElementStrokeStyle | undefined {
+  return v === undefined || v === "solid" || v === "dashed" || v === "dotted";
 }
 
 function isValidPoint(v: unknown): v is Point {
@@ -176,14 +189,15 @@ function isValidBinding(v: unknown): v is ArrowBinding | null | undefined {
   );
 }
 
-function isValidFill(
-  v: unknown
-): v is "sheet" | "paper" | "cobalt-tint" | "none" | undefined {
+function isValidFill(v: unknown): v is ElementFillColor | undefined {
   return (
     v === undefined ||
     v === "sheet" ||
     v === "paper" ||
     v === "cobalt-tint" ||
+    v === "emerald-tint" ||
+    v === "amber-tint" ||
+    v === "coral-tint" ||
     v === "none"
   );
 }
@@ -265,25 +279,26 @@ export function validateSnapshot(raw: unknown): SnapshotDecodeResult {
       };
     }
 
-    if (e.type === "rectangle") {
+    if (e.type === "rectangle" || e.type === "diamond") {
       if (
         !isFiniteNum(e.x) ||
         !isFiniteNum(e.y) ||
         !isFiniteNum(e.width) ||
         !isFiniteNum(e.height) ||
         !isValidFill(e.fill) ||
+        !isValidStrokeStyle(e.strokeStyle) ||
         (e.label !== undefined && typeof e.label !== "string") ||
         (e.dashed !== undefined && typeof e.dashed !== "boolean")
       ) {
         return {
           ok: false,
           reason: "malformed",
-          message: "A rectangle object in this snapshot is invalid.",
+          message: "A shape object in this snapshot is invalid.",
         };
       }
       validatedElements.push({
         id: e.id,
-        type: "rectangle",
+        type: e.type,
         x: e.x,
         y: e.y,
         width: Math.max(e.width, 1),
@@ -292,6 +307,14 @@ export function validateSnapshot(raw: unknown): SnapshotDecodeResult {
         fill: e.fill,
         dashed: e.dashed,
         stroke: e.stroke,
+        strokeWidth: isFiniteNum(e.strokeWidth) ? e.strokeWidth : undefined,
+        strokeStyle: e.strokeStyle,
+        opacity: isFiniteNum(e.opacity) ? e.opacity : undefined,
+        edgeStyle:
+          e.edgeStyle === "sharp" || e.edgeStyle === "rounded"
+            ? e.edgeStyle
+            : undefined,
+        groupId: typeof e.groupId === "string" ? e.groupId : undefined,
       });
     } else if (e.type === "ellipse") {
       if (
@@ -374,6 +397,14 @@ export function validateSnapshot(raw: unknown): SnapshotDecodeResult {
         endBinding: e.endBinding ?? null,
         label: e.label,
         dashed: typeof e.dashed === "boolean" ? e.dashed : undefined,
+        noArrowhead:
+          typeof e.noArrowhead === "boolean" ? e.noArrowhead : undefined,
+        strokeStyle: isValidStrokeStyle(e.strokeStyle)
+          ? e.strokeStyle
+          : undefined,
+        strokeWidth: isFiniteNum(e.strokeWidth) ? e.strokeWidth : undefined,
+        opacity: isFiniteNum(e.opacity) ? e.opacity : undefined,
+        groupId: typeof e.groupId === "string" ? e.groupId : undefined,
         stroke: e.stroke,
       });
     } else if (e.type === "freehand") {

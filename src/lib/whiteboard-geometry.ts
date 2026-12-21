@@ -1,6 +1,7 @@
 import type {
   ArrowElement,
   Camera,
+  DiamondElement,
   EllipseElement,
   Point,
   Rect,
@@ -17,15 +18,24 @@ export function createId(prefix: string): string {
 
 export function isShapeElement(
   el: WhiteboardElement
-): el is RectangleElement | EllipseElement {
-  return el.type === "rectangle" || el.type === "ellipse";
+): el is RectangleElement | DiamondElement | EllipseElement {
+  return (
+    el.type === "rectangle" ||
+    el.type === "diamond" ||
+    el.type === "ellipse"
+  );
 }
 
 export function getElementBounds(
   el: WhiteboardElement,
   allElements?: WhiteboardElement[]
 ): Rect {
-  if (el.type === "rectangle" || el.type === "ellipse" || el.type === "text") {
+  if (
+    el.type === "rectangle" ||
+    el.type === "diamond" ||
+    el.type === "ellipse" ||
+    el.type === "text"
+  ) {
     return {
       x: el.x,
       y: el.y,
@@ -96,7 +106,7 @@ export function getSelectionBounds(
 }
 
 function getShapeBoundaryPoint(
-  shape: RectangleElement | EllipseElement,
+  shape: RectangleElement | DiamondElement | EllipseElement,
   toward: Point,
   pad = 4
 ): Point {
@@ -120,6 +130,15 @@ function getShapeBoundaryPoint(
     };
   }
 
+  if (shape.type === "diamond") {
+    const denom = Math.abs(dx) / hw + Math.abs(dy) / hh;
+    const scale = denom > 0 ? 1 / denom : 1;
+    return {
+      x: cx + dx * scale,
+      y: cy + dy * scale,
+    };
+  }
+
   const scaleX = dx !== 0 ? hw / Math.abs(dx) : Infinity;
   const scaleY = dy !== 0 ? hh / Math.abs(dy) : Infinity;
   const scale = Math.min(scaleX, scaleY);
@@ -136,14 +155,14 @@ export function resolveArrowEndpoints(
 ): { start: Point; end: Point } {
   const startShape = arrow.startBinding
     ? elements.find(
-        (e): e is RectangleElement | EllipseElement =>
+        (e): e is RectangleElement | DiamondElement | EllipseElement =>
           e.id === arrow.startBinding?.elementId && isShapeElement(e)
       )
     : undefined;
 
   const endShape = arrow.endBinding
     ? elements.find(
-        (e): e is RectangleElement | EllipseElement =>
+        (e): e is RectangleElement | DiamondElement | EllipseElement =>
           e.id === arrow.endBinding?.elementId && isShapeElement(e)
       )
     : undefined;
@@ -178,7 +197,7 @@ export function findShapeAtPoint(
   elements: WhiteboardElement[],
   margin = 14,
   excludeId?: string
-): (RectangleElement | EllipseElement) | null {
+): (RectangleElement | DiamondElement | EllipseElement) | null {
   for (let i = elements.length - 1; i >= 0; i--) {
     const el = elements[i];
     if (!isShapeElement(el) || el.id === excludeId) continue;

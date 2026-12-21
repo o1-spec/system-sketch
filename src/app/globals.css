@@ -14,6 +14,21 @@
   --cobalt-border: #9cb4ff;
 }
 
+html[data-theme="dark"] {
+  --paper: #161615;
+  --sheet: #1e1e1c;
+  --ink: #f3f0e8;
+  --ink-muted: #b5afa4;
+  --ink-subtle: #8c867b;
+  --rule: #2e2d29;
+  --rule-strong: #3f3d37;
+  --cobalt: #5c85ff;
+  --cobalt-deep: #4470f5;
+  --cobalt-tint: #1d2745;
+  --cobalt-border: #3d56a8;
+  color-scheme: dark;
+}
+
 @theme inline {
   --color-paper: var(--paper);
   --color-sheet: var(--sheet);
