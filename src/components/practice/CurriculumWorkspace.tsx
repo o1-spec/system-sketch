@@ -436,8 +436,8 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
   }, []);
 
   return (
-    <div className="flex min-h-dvh flex-col bg-paper text-ink">
-      <header className="sticky top-0 z-30 border-b border-rule bg-sheet/95 backdrop-blur">
+    <div className="flex min-h-dvh flex-col bg-paper text-ink lg:h-dvh lg:overflow-hidden">
+      <header className="sticky top-0 z-30 shrink-0 border-b border-rule bg-sheet/95 backdrop-blur">
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-4">
           <div className="flex min-w-0 items-center gap-2">
             <Link
@@ -562,12 +562,12 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
         </div>
       )}
 
-      <div className="flex flex-1 flex-col lg:grid lg:grid-cols-[248px_1fr_384px] lg:overflow-hidden">
+      <div className="flex flex-1 flex-col lg:grid lg:min-h-0 lg:grid-cols-[248px_1fr_384px] lg:overflow-hidden">
         <aside
           aria-label="Chapter outline"
           className={`${
             mobileTab === "chapters" ? "flex" : "hidden"
-          } flex-col border-b border-rule bg-sheet lg:flex lg:border-b-0 lg:border-r lg:overflow-y-auto`}
+          } no-scrollbar flex-col border-b border-rule bg-sheet lg:flex lg:h-full lg:min-h-0 lg:overflow-y-auto lg:border-b-0 lg:border-r`}
         >
           <div className="border-b border-rule p-3.5">
             <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.08em] text-ink-subtle">
@@ -692,7 +692,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
         <main
           className={`${
             mobileTab === "board" ? "flex" : "hidden"
-          } flex-col bg-paper lg:flex lg:overflow-hidden`}
+          } flex-col bg-paper lg:flex lg:h-full lg:min-h-0 lg:overflow-hidden`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule bg-sheet px-3 py-2">
             <div className="flex items-center gap-1 rounded border border-rule bg-paper p-0.5">
@@ -832,7 +832,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
             </div>
           )}
 
-          <div className="relative flex-1 overflow-auto p-2 sm:p-3">
+          <div className="no-scrollbar relative flex-1 overflow-auto p-2 sm:p-3">
             <svg
               ref={svgRef}
               viewBox="0 0 960 460"
@@ -1249,7 +1249,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
           aria-label="Current chapter task and feedback"
           className={`${
             mobileTab === "task" ? "flex" : "hidden"
-          } flex-col border-t border-rule bg-sheet lg:flex lg:border-l lg:border-t-0 lg:overflow-y-auto`}
+          } no-scrollbar flex-col border-t border-rule bg-sheet lg:flex lg:h-full lg:min-h-0 lg:overflow-y-auto lg:border-l lg:border-t-0`}
         >
           <div className="border-b border-rule p-4">
             <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.08em] text-cobalt">
