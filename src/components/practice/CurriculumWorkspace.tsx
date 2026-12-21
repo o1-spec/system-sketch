@@ -186,7 +186,9 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
   const [hydrated, setHydrated] = useState(false);
   const [mobileTab, setMobileTab] = useState<MobileTab>("task");
   const [boardSource, setBoardSource] = useState<BoardSource>("learner");
-  const [canvasView, setCanvasView] = useState<CurriculumCanvasView>("container");
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [hasAttemptedTrace, setHasAttemptedTrace] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [editingLabel, setEditingLabel] = useState<{
@@ -213,7 +215,6 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
   const [syncStatus, setSyncStatus] = useState<"idle" | "synced" | "error">("idle");
   const [syncError, setSyncError] = useState<string | null>(null);
   const [wbAnnotations, setWbAnnotations] = useState(0);
-  const [showCustomPalette, setShowCustomPalette] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showAdvancedAnswer, setShowAdvancedAnswer] = useState(false);
@@ -495,17 +496,34 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
     activeTraceSteps[Math.min(traceStepIndex, Math.max(0, activeTraceSteps.length - 1))] ??
     null;
 
+  const autoCanvasView: CurriculumCanvasView = useMemo(() => {
+    if (tracePlaying || traceKind === "live-incident" || traceKind === "failure") {
+      return "trace";
+    }
+    if (state.currentChapter <= 3) return "context";
+    if (state.currentChapter >= 6 && challenge.hasDeploymentView) {
+      return "deployment";
+    }
+    return "container";
+  }, [
+    tracePlaying,
+    traceKind,
+    state.currentChapter,
+    challenge.hasDeploymentView,
+  ]);
+
+  const showEditingControls = state.currentChapter >= 4;
+  const showTraceBar = state.currentChapter >= 4;
+  const showFailureTools = state.currentChapter >= 5;
+
   const displayedNodes = useMemo(() => {
     if (boardSource === "learner") {
-      if (canvasView === "context") {
-        return state.learnerNodes.filter((n) => n.layer === "context");
-      }
       return state.learnerNodes;
     }
-    if (canvasView === "context") {
+    if (autoCanvasView === "context") {
       return challenge.referenceNodes.filter((n) => n.layer === "context");
     }
-    if (canvasView === "container") {
+    if (autoCanvasView === "container") {
       const maxLayer = chapterVisibleLayer(state.currentChapter);
       return challenge.referenceNodes.filter(
         (n) =>
@@ -516,7 +534,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
     return challenge.referenceNodes;
   }, [
     boardSource,
-    canvasView,
+    autoCanvasView,
     state.learnerNodes,
     challenge.referenceNodes,
     state.currentChapter,
@@ -539,9 +557,9 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
 
   const displayedBoundaries = useMemo(() => {
     return challenge.boundaries.filter((b) =>
-      canvasView === "deployment" ? true : !b.deploymentOnly
+      autoCanvasView === "deployment" ? true : !b.deploymentOnly
     );
-  }, [challenge.boundaries, canvasView]);
+  }, [challenge.boundaries, autoCanvasView]);
 
   const availablePaletteNodes = useMemo(() => {
     const presentIds = new Set(state.learnerNodes.map((n) => n.id));
@@ -563,6 +581,13 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
     setShowAdvancedAnswer(false);
     setMathFeedback(null);
     setBaselineFeedback(null);
+    setHasAttemptedTrace(false);
+    setTracePlaying(false);
+    setAddMenuOpen(false);
+    if (num <= 4) {
+      setTraceKind("normal");
+      setTraceStepIndex(0);
+    }
   }
 
   function markChapterComplete(num: CurriculumChapterNumber) {
@@ -926,6 +951,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
     setTraceKind("live-incident");
     setTraceStepIndex(0);
     setTracePlaying(true);
+    setHasAttemptedTrace(true);
     setMobileTab("board");
     setToast(
       run.outcome === "passed"
@@ -955,7 +981,12 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
   );
 
   const missingConnectionNotice = useMemo(() => {
-    if (boardSource !== "learner" || !activeTraceStep || traceKind === "live-incident") {
+    if (
+      !hasAttemptedTrace ||
+      boardSource !== "learner" ||
+      !activeTraceStep ||
+      traceKind === "live-incident"
+    ) {
       return null;
     }
     const hasNode = state.learnerNodes.some((n) => n.id === activeTraceStep.nodeId);
@@ -975,17 +1006,18 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
         const toLabel =
           challenge.referenceNodes.find((n) => n.id === refEdge.to)?.label ??
           refEdge.to;
-        return `Missing connection on My Board: ${fromLabel} → ${toLabel} (${refEdge.label})`;
+        return `Connect ${fromLabel} → ${toLabel} (${refEdge.label}) on My Board to trace this step.`;
       }
     }
     if (!hasNode) {
       const nodeLabel =
         challenge.referenceNodes.find((n) => n.id === activeTraceStep.nodeId)
           ?.label ?? activeTraceStep.nodeId;
-      return `Missing component on My Board: ${nodeLabel}`;
+      return `Add ${nodeLabel} to My Board to trace this step.`;
     }
     return null;
   }, [
+    hasAttemptedTrace,
     boardSource,
     activeTraceStep,
     traceKind,
@@ -1050,38 +1082,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <div className="flex rounded border border-rule bg-paper p-0.5">
-              <button
-                type="button"
-                onClick={() => {
-                  updateState((prev) => ({ ...prev, mode: "guided" }));
-                  setMockRunning(false);
-                }}
-                className={`rounded px-2 py-0.5 font-mono text-[10.5px] transition ${
-                  state.mode === "guided"
-                    ? "bg-ink text-sheet"
-                    : "text-ink-muted hover:text-ink"
-                }`}
-              >
-                Guided
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  updateState((prev) => ({ ...prev, mode: "mock" }));
-                  setMockRunning(true);
-                }}
-                className={`rounded px-2 py-0.5 font-mono text-[10.5px] transition ${
-                  state.mode === "mock"
-                    ? "bg-cobalt text-white"
-                    : "text-ink-muted hover:text-ink"
-                }`}
-              >
-                Timed Mock
-              </button>
-            </div>
-
+          <div className="relative flex items-center gap-2">
             {state.mode === "mock" && (
               <button
                 type="button"
@@ -1093,42 +1094,77 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
               </button>
             )}
 
-            {challenge.simulatorExerciseId && (
-              <Link
-                href={`/practice/${challenge.simulatorExerciseId}`}
-                className="hidden rounded border border-cobalt/30 bg-cobalt-tint px-2.5 py-1 font-mono text-[11px] font-medium text-cobalt transition hover:bg-cobalt hover:text-white sm:inline-flex"
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setMoreMenuOpen((o) => !o)}
+                aria-expanded={moreMenuOpen}
+                aria-haspopup="menu"
+                className="rounded border border-rule bg-paper px-2.5 py-1 font-mono text-[11px] font-medium text-ink-muted transition hover:border-rule-strong hover:text-ink"
               >
-                Simulator ↗
-              </Link>
-            )}
+                More ▾
+              </button>
+              {moreMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 top-full z-40 mt-1.5 w-52 rounded-lg border border-rule-strong bg-sheet p-1.5 shadow-md"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      const nextMode = state.mode === "guided" ? "mock" : "guided";
+                      updateState((prev) => ({ ...prev, mode: nextMode }));
+                      setMockRunning(nextMode === "mock");
+                      setMoreMenuOpen(false);
+                    }}
+                    className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-xs text-ink hover:bg-paper"
+                  >
+                    <span>
+                      {state.mode === "guided"
+                        ? "Switch to Timed Mock (45m)"
+                        : "Switch to Guided Mode"}
+                    </span>
+                  </button>
+                  {challenge.simulatorExerciseId && (
+                    <Link
+                      href={`/practice/${challenge.simulatorExerciseId}`}
+                      role="menuitem"
+                      onClick={() => setMoreMenuOpen(false)}
+                      className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-xs text-cobalt hover:bg-cobalt-tint/60"
+                    >
+                      <span>Open Traffic Simulator</span>
+                      <span className="font-mono text-[10px]">↗</span>
+                    </Link>
+                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      handleExportMarkdown();
+                      setMoreMenuOpen(false);
+                    }}
+                    className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-xs text-ink hover:bg-paper"
+                  >
+                    <span>Export Design Package (.md)</span>
+                  </button>
+                  <div className="my-1 h-px bg-rule" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setMobileTab("task");
+                      setTourStep(0);
+                    }}
+                    className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-xs text-ink-muted hover:bg-paper hover:text-ink"
+                  >
+                    <span>How it works</span>
+                  </button>
+                </div>
+              )}
+            </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                if (tourStep !== null) {
-                  dismissTour();
-                } else {
-                  setMobileTab("task");
-                  setTourStep(0);
-                }
-              }}
-              aria-pressed={tourStep !== null}
-              aria-label="How this workspace works"
-              className={`rounded border px-2.5 py-1 font-mono text-[11px] font-medium transition ${
-                tourStep !== null
-                  ? "border-cobalt bg-cobalt-tint text-cobalt"
-                  : "border-rule bg-paper text-ink-muted hover:border-cobalt hover:text-cobalt"
-              }`}
-            >
-              How it works
-            </button>
-            <button
-              type="button"
-              onClick={handleExportMarkdown}
-              className="rounded border border-rule bg-paper px-2.5 py-1 font-mono text-[11px] text-ink-muted transition hover:border-rule-strong hover:text-ink"
-            >
-              Export .md
-            </button>
             <button
               type="button"
               data-tour="whiteboard"
@@ -1330,184 +1366,187 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
             data-tour="canvas"
             className="flex flex-wrap items-center justify-between gap-2 border-b border-rule bg-sheet px-3 py-2"
           >
-            <div className="flex items-center gap-1 rounded border border-rule bg-paper p-0.5">
-              <button
-                type="button"
-                onClick={() => setBoardSource("learner")}
-                className={`rounded px-2.5 py-1 font-mono text-[11px] font-medium transition ${
-                  boardSource === "learner"
-                    ? "bg-ink text-sheet"
-                    : "text-ink-muted hover:text-ink"
-                }`}
-              >
-                My Board ({state.learnerNodes.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setBoardSource("reference")}
-                className={`rounded px-2.5 py-1 font-mono text-[11px] font-medium transition ${
-                  boardSource === "reference"
-                    ? "bg-cobalt text-white"
-                    : "text-ink-muted hover:text-ink"
-                }`}
-              >
-                Reference ({challenge.referenceNodes.length})
-              </button>
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1 rounded border border-rule bg-paper p-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBoardSource("learner");
+                    setHasAttemptedTrace(false);
+                  }}
+                  className={`rounded px-2.5 py-1 font-mono text-[11px] font-medium transition ${
+                    boardSource === "learner"
+                      ? "bg-ink text-sheet"
+                      : "text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  My Board ({state.learnerNodes.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBoardSource("reference");
+                    setHasAttemptedTrace(false);
+                    setAddMenuOpen(false);
+                  }}
+                  className={`rounded px-2.5 py-1 font-mono text-[11px] font-medium transition ${
+                    boardSource === "reference"
+                      ? "bg-cobalt text-white"
+                      : "text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  Reference ({challenge.referenceNodes.length})
+                </button>
+              </div>
+
+              {syncStatus === "synced" && state.linkedBoardId && (
+                <span className="hidden items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-[10px] text-emerald-800 xl:inline-flex">
+                  <span>● Synced with Whiteboard</span>
+                  {wbAnnotations > 0 && <span>· {wbAnnotations} notes</span>}
+                </span>
+              )}
+              {syncStatus === "error" && (
+                <button
+                  type="button"
+                  onClick={handleRetrySync}
+                  title={syncError ?? "Retry Whiteboard sync"}
+                  className="rounded border border-red-200 bg-red-50 px-2 py-0.5 font-mono text-[10px] text-red-700 hover:bg-red-100"
+                >
+                  Sync failed · Retry
+                </button>
+              )}
             </div>
 
-            {syncStatus === "synced" && state.linkedBoardId && (
-              <span className="hidden items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-[10px] text-emerald-800 xl:inline-flex">
-                <span>● Synced with Whiteboard</span>
-                {wbAnnotations > 0 && <span>· {wbAnnotations} notes</span>}
-              </span>
-            )}
-            {syncStatus === "error" && (
-              <button
-                type="button"
-                onClick={handleRetrySync}
-                title={syncError ?? "Retry Whiteboard sync"}
-                className="rounded border border-red-200 bg-red-50 px-2 py-0.5 font-mono text-[10px] text-red-700 hover:bg-red-100"
-              >
-                Sync failed · Retry
-              </button>
-            )}
-
-            <div className="flex flex-wrap items-center gap-1">
-              {(
-                [
-                  ["context", "Context"],
-                  ["container", "Architecture"],
-                  ["trace", "Trace"],
-                  ...(challenge.hasDeploymentView
-                    ? ([["deployment", "Deployment"]] as const)
-                    : []),
-                ] as const
-              ).map(([viewKey, label]) => (
+            {boardSource === "reference" ? (
+              <div className="flex items-center gap-2 text-[11px] text-cobalt">
+                <span className="hidden sm:inline">Read-only reference</span>
                 <button
-                  key={viewKey}
                   type="button"
-                  onClick={() => setCanvasView(viewKey)}
-                  className={`rounded border px-2 py-1 font-mono text-[10.5px] transition ${
-                    canvasView === viewKey
-                      ? "border-cobalt bg-cobalt-tint text-cobalt"
+                  onClick={() => setBoardSource("learner")}
+                  className="font-mono text-[11px] font-semibold underline"
+                >
+                  Return to My Board
+                </button>
+              </div>
+            ) : !showEditingControls ? (
+              <span className="font-mono text-[10.5px] text-ink-subtle">
+                Context diagram · Build full system in Ch. 4
+              </span>
+            ) : (
+              <div className="relative flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConnectMode((c) => !c);
+                    setConnectFromId(null);
+                  }}
+                  className={`rounded border px-2.5 py-1 font-mono text-[10.5px] font-medium transition ${
+                    connectMode
+                      ? "border-cobalt bg-cobalt text-white"
                       : "border-rule bg-paper text-ink-muted hover:text-ink"
                   }`}
                 >
-                  {label}
+                  {connectMode
+                    ? connectFromId
+                      ? "Click target…"
+                      : "Click source…"
+                    : "Connect"}
                 </button>
-              ))}
-            </div>
-          </div>
 
-          {boardSource === "reference" ? (
-            <div className="flex items-center justify-between gap-2 border-b border-cobalt/20 bg-cobalt-tint/60 px-3 py-1.5 text-[11px] text-cobalt">
-              <span>
-                Viewing Reference Board (read-only). Your edits on My Board are preserved.
-              </span>
-              <button
-                type="button"
-                onClick={() => setBoardSource("learner")}
-                className="shrink-0 font-mono font-semibold underline"
-              >
-                Return to My Board
-              </button>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-1.5 border-b border-rule bg-paper/90 px-3 py-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setConnectMode((c) => !c);
-                  setConnectFromId(null);
-                }}
-                className={`rounded border px-2 py-0.5 font-mono text-[10.5px] font-medium ${
-                  connectMode
-                    ? "border-cobalt bg-cobalt text-white"
-                    : "border-rule bg-sheet text-ink-muted hover:text-ink"
-                }`}
-              >
-                {connectMode
-                  ? connectFromId
-                    ? "Click target node…"
-                    : "Click source node…"
-                  : "Connect"}
-              </button>
+                {connectMode && (
+                  <>
+                    <select
+                      aria-label="Connection type"
+                      value={connectKind}
+                      onChange={(e) =>
+                        setConnectKind(e.target.value as CurriculumEdge["kind"])
+                      }
+                      className="rounded border border-rule bg-paper px-1.5 py-1 font-mono text-[10.5px]"
+                    >
+                      <option value="sync">Sync</option>
+                      <option value="async">Async</option>
+                      <option value="replication">Replication</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={edgeLabelInput}
+                      onChange={(e) => setEdgeLabelInput(e.target.value)}
+                      placeholder="Arrow label"
+                      aria-label="Edge label"
+                      className="w-24 rounded border border-rule bg-paper px-2 py-1 font-mono text-[10.5px]"
+                    />
+                  </>
+                )}
 
-              {connectMode && (
-                <>
-                  <select
-                    aria-label="Connection type"
-                    value={connectKind}
-                    onChange={(e) =>
-                      setConnectKind(e.target.value as CurriculumEdge["kind"])
-                    }
-                    className="rounded border border-rule bg-sheet px-1.5 py-0.5 font-mono text-[10.5px]"
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setAddMenuOpen((o) => !o)}
+                    aria-expanded={addMenuOpen}
+                    className={`rounded border px-2.5 py-1 font-mono text-[10.5px] font-medium transition ${
+                      addMenuOpen
+                        ? "border-cobalt bg-cobalt-tint text-cobalt"
+                        : "border-rule bg-paper text-ink hover:border-cobalt hover:text-cobalt"
+                    }`}
                   >
-                    <option value="sync">Sync</option>
-                    <option value="async">Async</option>
-                    <option value="replication">Replication</option>
-                  </select>
-                  <input
-                    type="text"
-                    value={edgeLabelInput}
-                    onChange={(e) => setEdgeLabelInput(e.target.value)}
-                    placeholder="Edge label"
-                    aria-label="Edge label"
-                    className="w-28 rounded border border-rule bg-sheet px-2 py-0.5 font-mono text-[10.5px]"
-                  />
-                </>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setShowCustomPalette((v) => !v)}
-                className={`rounded border px-2 py-0.5 font-mono text-[10.5px] font-medium ${
-                  showCustomPalette
-                    ? "border-cobalt bg-cobalt-tint text-cobalt"
-                    : "border-rule bg-sheet text-ink-muted hover:text-ink"
-                }`}
-              >
-                + Custom
-              </button>
-
-              <span className="mx-1 hidden h-3.5 w-px bg-rule sm:inline-block" />
-
-              {showCustomPalette ? (
-                <div className="flex flex-wrap items-center gap-1">
-                  {CUSTOM_COMPONENT_KINDS.map((spec) => (
-                    <button
-                      key={spec.kind}
-                      type="button"
-                      onClick={() => addCustomNodeToLearnerBoard(spec)}
-                      className="rounded border border-cobalt/30 bg-cobalt-tint/60 px-2 py-0.5 font-mono text-[10.5px] text-cobalt transition hover:bg-cobalt hover:text-white"
-                    >
-                      + {spec.label}
-                    </button>
-                  ))}
+                    + Add ▾
+                  </button>
+                  {addMenuOpen && (
+                    <div className="absolute right-0 top-full z-40 mt-1.5 w-64 rounded-lg border border-rule-strong bg-sheet p-2.5 shadow-md">
+                      {availablePaletteNodes.length > 0 && (
+                        <div>
+                          <div className="font-mono text-[9.5px] uppercase tracking-[0.08em] text-ink-subtle">
+                            Suggested for this challenge
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            {availablePaletteNodes.map((n) => (
+                              <button
+                                key={n.id}
+                                type="button"
+                                onClick={() => {
+                                  addNodeToLearnerBoard(n);
+                                  setAddMenuOpen(false);
+                                }}
+                                className="rounded border border-rule bg-paper px-2 py-1 font-mono text-[10.5px] text-ink transition hover:border-cobalt hover:text-cobalt"
+                              >
+                                + {n.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      <div
+                        className={
+                          availablePaletteNodes.length > 0
+                            ? "mt-2.5 border-t border-rule pt-2"
+                            : ""
+                        }
+                      >
+                        <div className="font-mono text-[9.5px] uppercase tracking-[0.08em] text-ink-subtle">
+                          Custom component
+                        </div>
+                        <div className="mt-1.5 grid grid-cols-2 gap-1">
+                          {CUSTOM_COMPONENT_KINDS.map((spec) => (
+                            <button
+                              key={spec.kind}
+                              type="button"
+                              onClick={() => {
+                                addCustomNodeToLearnerBoard(spec);
+                                setAddMenuOpen(false);
+                              }}
+                              className="rounded border border-cobalt/25 bg-cobalt-tint/50 px-2 py-1 text-left font-mono text-[10.5px] text-cobalt transition hover:bg-cobalt hover:text-white"
+                            >
+                              + {spec.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              ) : availablePaletteNodes.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-1">
-                  <span className="font-mono text-[10px] text-ink-subtle">
-                    Add:
-                  </span>
-                  {availablePaletteNodes.map((n) => (
-                    <button
-                      key={n.id}
-                      type="button"
-                      onClick={() => addNodeToLearnerBoard(n)}
-                      className="rounded border border-rule bg-sheet px-2 py-0.5 font-mono text-[10.5px] text-ink transition hover:border-cobalt hover:text-cobalt"
-                    >
-                      + {n.label}
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <span className="font-mono text-[10.5px] text-emerald-700">
-                  All suggested components placed · click + Custom to add more
-                </span>
-              )}
-            </div>
-          )}
+              </div>
+            )}
+          </div>
 
           <div className="no-scrollbar relative flex-1 overflow-auto p-2 sm:p-3">
             <div className="relative h-full min-h-[300px] w-full">
@@ -1621,7 +1660,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                 const seg = clipSegmentToBoxes(from, to);
                 const isTraceEdge =
                   activeTraceStep?.edgeId === edge.id ||
-                  (canvasView === "trace" && activeTraceStep?.edgeId === edge.id);
+                  (autoCanvasView === "trace" && activeTraceStep?.edgeId === edge.id);
                 const stroke = isTraceEdge
                   ? "#1B4DFF"
                   : edge.kind === "async"
@@ -2095,6 +2134,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
             )}
           </div>
 
+          {showTraceBar && (
           <section
             data-tour="traces"
             aria-label="Playable traces"
@@ -2102,7 +2142,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1">
-                <span className="rounded bg-paper px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-ink-subtle border border-rule">
+                <span className="rounded border border-rule bg-paper px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-ink-subtle">
                   {boardSource === "learner" ? "My Board" : "Reference"}
                 </span>
                 <button
@@ -2120,39 +2160,43 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                 >
                   Normal Flow
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTraceKind("failure");
-                    setTraceStepIndex(0);
-                    setTracePlaying(false);
-                    if (boardSource === "reference") setCanvasView("trace");
-                  }}
-                  className={`rounded border px-2 py-0.5 font-mono text-[10.5px] ${
-                    traceKind === "failure"
-                      ? "border-amber-400 bg-amber-50 font-semibold text-amber-900"
-                      : "border-rule bg-paper text-ink-muted"
-                  }`}
-                >
-                  Failure & Recovery
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRunLiveIncident}
-                  className={`rounded border px-2 py-0.5 font-mono text-[10.5px] ${
-                    traceKind === "live-incident"
-                      ? "border-red-400 bg-red-50 font-semibold text-red-800"
-                      : "border-rule bg-paper text-ink-muted hover:border-red-300 hover:text-red-700"
-                  }`}
-                >
-                  {liveIncident ? "Rerun Incident" : "Test My Board"}
-                </button>
+                {showFailureTools && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTraceKind("failure");
+                        setTraceStepIndex(0);
+                        setTracePlaying(false);
+                      }}
+                      className={`rounded border px-2 py-0.5 font-mono text-[10.5px] ${
+                        traceKind === "failure"
+                          ? "border-amber-400 bg-amber-50 font-semibold text-amber-900"
+                          : "border-rule bg-paper text-ink-muted"
+                      }`}
+                    >
+                      Failure & Recovery
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRunLiveIncident}
+                      className={`rounded border px-2 py-0.5 font-mono text-[10.5px] ${
+                        traceKind === "live-incident"
+                          ? "border-red-400 bg-red-50 font-semibold text-red-800"
+                          : "border-rule bg-paper text-ink-muted hover:border-red-300 hover:text-red-700"
+                      }`}
+                    >
+                      {liveIncident ? "Rerun Incident" : "Test My Board"}
+                    </button>
+                  </>
+                )}
               </div>
 
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => {
+                    setHasAttemptedTrace(true);
                     setTraceStepIndex(0);
                     setTracePlaying(true);
                   }}
@@ -2174,6 +2218,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                 <button
                   type="button"
                   onClick={() => {
+                    setHasAttemptedTrace(true);
                     if (traceStepIndex + 1 >= activeTraceSteps.length) {
                       setTraceStepIndex(0);
                     }
@@ -2186,6 +2231,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                 <button
                   type="button"
                   onClick={() => {
+                    setHasAttemptedTrace(true);
                     setTracePlaying(false);
                     setTraceStepIndex((i) =>
                       Math.min(activeTraceSteps.length - 1, i + 1)
@@ -2259,6 +2305,7 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
               </div>
             )}
           </section>
+          )}
         </main>
 
         <div
@@ -3040,28 +3087,54 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-rule pt-3">
-              <button
-                type="button"
-                onClick={() => markChapterComplete(currentChapter.number)}
-                className="rounded bg-ink px-3 py-1.5 font-mono text-xs font-medium text-sheet transition hover:bg-cobalt"
-              >
-                {isChapterComplete
-                  ? "Update & keep completed"
-                  : `Submit Ch. ${currentChapter.number} & unlock answer`}
-              </button>
+              {currentChapter.number === 1 ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      markChapterComplete(1);
+                      selectChapter(2);
+                    }}
+                    className="w-full rounded bg-ink px-3.5 py-2 font-mono text-xs font-medium text-sheet transition hover:bg-cobalt"
+                  >
+                    Save scope &amp; continue to Quantify →
+                  </button>
+                  {!isAnswerRevealed && (
+                    <button
+                      type="button"
+                      onClick={() => markChapterComplete(1)}
+                      className="font-mono text-[11px] text-cobalt hover:underline"
+                    >
+                      Save &amp; review reference answer first
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => markChapterComplete(currentChapter.number)}
+                    className="rounded bg-ink px-3 py-1.5 font-mono text-xs font-medium text-sheet transition hover:bg-cobalt"
+                  >
+                    {isChapterComplete
+                      ? "Update & keep completed"
+                      : `Submit Ch. ${currentChapter.number} & unlock answer`}
+                  </button>
 
-              {currentChapter.number < 7 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    selectChapter(
-                      (currentChapter.number + 1) as CurriculumChapterNumber
-                    )
-                  }
-                  className="rounded border border-rule bg-paper px-3 py-1.5 font-mono text-xs text-ink hover:border-cobalt hover:text-cobalt"
-                >
-                  Next chapter →
-                </button>
+                  {currentChapter.number < 7 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        selectChapter(
+                          (currentChapter.number + 1) as CurriculumChapterNumber
+                        )
+                      }
+                      className="rounded border border-rule bg-paper px-3 py-1.5 font-mono text-xs text-ink hover:border-cobalt hover:text-cobalt"
+                    >
+                      Next chapter →
+                    </button>
+                  )}
+                </>
               )}
             </div>
 
@@ -3225,11 +3298,18 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
         ))}
       </nav>
       <CurriculumTourTooltip
-        steps={WORKSPACE_TOUR_STEPS}
+        steps={
+          showTraceBar
+            ? WORKSPACE_TOUR_STEPS
+            : WORKSPACE_TOUR_STEPS.filter((s) => s.id !== "traces")
+        }
         activeStepIndex={tourStep}
         onStepChange={(nextIdx) => {
+          const steps = showTraceBar
+            ? WORKSPACE_TOUR_STEPS
+            : WORKSPACE_TOUR_STEPS.filter((s) => s.id !== "traces");
           setTourStep(nextIdx);
-          const nextStep = WORKSPACE_TOUR_STEPS[nextIdx];
+          const nextStep = steps[nextIdx];
           if (nextStep?.id === "task") setMobileTab("task");
           if (nextStep?.id === "canvas" || nextStep?.id === "traces") {
             setMobileTab("board");
