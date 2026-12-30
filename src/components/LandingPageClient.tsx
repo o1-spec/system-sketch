@@ -69,6 +69,12 @@ export function LandingPageClient() {
 
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-4">
           <Link
+            href="/about"
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-sm px-2.5 text-xs font-medium text-ink-muted transition-colors hover:text-cobalt sm:h-9 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+          >
+            <span>About</span>
+          </Link>
+          <Link
             href="/practice"
             className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-sm px-2.5 text-xs font-medium text-ink-muted transition-colors hover:text-cobalt sm:h-9 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
           >
@@ -221,9 +227,17 @@ export function LandingPageClient() {
 
       <footer className="mx-auto flex w-full max-w-[1380px] flex-wrap items-center justify-between gap-2 border-t border-rule px-5 py-6 text-xs text-ink-subtle sm:px-8 lg:px-10">
         <span className="font-display font-medium text-ink">System Sketch</span>
-        <span className="font-mono text-[11px]">
-          A whiteboard you can walk people through.
-        </span>
+        <div className="flex flex-wrap items-center gap-4 font-mono text-[11px]">
+          <Link href="/about" className="hover:text-cobalt">
+            About
+          </Link>
+          <Link href="/practice" className="hover:text-cobalt">
+            Practice
+          </Link>
+          <Link href="/boards" className="hover:text-cobalt">
+            My Boards
+          </Link>
+        </div>
       </footer>
     </div>
   );
