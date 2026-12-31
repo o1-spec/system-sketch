@@ -481,6 +481,7 @@ export function createUrlShortenerWalkthroughBoard(): SampleBoardData {
       caption:
         "Take Redis offline and all 320 req/s hit Primary DB at once. Because DB capacity is 240 req/s, errors jump to 25% (80 failed/s) and p95 climbs to 181 ms.",
       focus: { x: 426, y: 30, width: 454, height: 336 },
+      failureScenarioId: "redis-outage",
     },
     {
       id: "url-step-3",

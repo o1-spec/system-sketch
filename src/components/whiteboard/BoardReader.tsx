@@ -13,8 +13,13 @@ import Link from "next/link";
 import { animate, AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   computeCameraForRect,
+  getElementBounds,
   getSelectionBounds,
 } from "@/lib/whiteboard-geometry";
+import {
+  findScenarioAffectedElements,
+  WALKTHROUGH_FAILURE_SCENARIOS,
+} from "@/lib/walkthrough-failure-scenarios";
 import type {
   Camera,
   GuidedStep,
@@ -67,6 +72,9 @@ export function BoardReader({
     steps.length > 0 ? Math.min(Math.max(initialStepIndex, 0), steps.length - 1) : 0
   );
   const [copiedStepLink, setCopiedStepLink] = useState(false);
+  const [scenarioTriggeredStepId, setScenarioTriggeredStepId] = useState<
+    string | null
+  >(null);
 
   const canvasBoxRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState({ width: 1000, height: 640 });
@@ -93,6 +101,16 @@ export function BoardReader({
     steps.length > 0 ? Math.min(Math.max(stepIndex, 0), steps.length - 1) : 0;
   const activeStep =
     walkthroughActive && steps.length > 0 ? steps[safeStepIndex] : null;
+  const activeScenario = activeStep?.failureScenarioId
+    ? WALKTHROUGH_FAILURE_SCENARIOS[activeStep.failureScenarioId]
+    : null;
+  const isScenarioActive = Boolean(
+    activeStep && activeScenario && scenarioTriggeredStepId === activeStep.id
+  );
+  const affectedScenarioElements = useMemo(() => {
+    if (!isScenarioActive || !activeScenario) return [];
+    return findScenarioAffectedElements(activeScenario.id, elements);
+  }, [isScenarioActive, activeScenario, elements]);
 
   useEffect(() => {
     cameraRef.current = camera;
@@ -611,6 +629,44 @@ export function BoardReader({
               activeFocusRect={activeStep?.focus ?? null}
               activeStepBadge={stepBadge}
             />
+
+            {isScenarioActive && activeScenario && (
+              <g pointerEvents="none" aria-hidden="true">
+                {affectedScenarioElements.map((el) => {
+                  const b = getElementBounds(el, elements);
+                  return (
+                    <g key={`fail-halo-${el.id}`}>
+                      <rect
+                        x={b.x - 6}
+                        y={b.y - 6}
+                        width={b.width + 12}
+                        height={b.height + 12}
+                        rx="7"
+                        fill="#DC2626"
+                        fillOpacity="0.1"
+                        stroke="#DC2626"
+                        strokeWidth="2"
+                        strokeDasharray="6 3"
+                      />
+                      <g transform={`translate(${b.x + b.width - 54}, ${b.y - 12})`}>
+                        <rect width="58" height="16" rx="3" fill="#DC2626" />
+                        <text
+                          x="29"
+                          y="11"
+                          textAnchor="middle"
+                          fill="#FFFFFF"
+                          fontSize="8.5"
+                          fontWeight="700"
+                          className="font-mono select-none"
+                        >
+                          {activeScenario.badgeText}
+                        </text>
+                      </g>
+                    </g>
+                  );
+                })}
+              </g>
+            )}
           </g>
         </svg>
 
@@ -687,16 +743,58 @@ export function BoardReader({
                       {copiedStepLink ? "Copied step link ✓" : "Copy step link"}
                     </button>
                   )}
+                  {activeScenario && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setScenarioTriggeredStepId(
+                          isScenarioActive ? null : activeStep.id
+                        )
+                      }
+                      className={`inline-flex cursor-pointer items-center gap-1 rounded-xs border px-2 py-0.5 font-mono text-[9.5px] font-semibold tracking-normal normal-case transition-colors ${
+                        isScenarioActive
+                          ? "border-[#DC2626] bg-[#DC2626] text-white"
+                          : "border-[#DC2626]/45 bg-[#FEF2F2] text-[#B91C1C] hover:bg-[#DC2626] hover:text-white"
+                      }`}
+                    >
+                      {isScenarioActive
+                        ? activeScenario.resetLabel
+                        : `⚡ ${activeScenario.triggerLabel}`}
+                    </button>
+                  )}
                 </div>
 
                 {activeStep.caption ? (
                   <p className="max-h-20 overflow-y-auto text-sm leading-snug text-ink-muted sm:max-h-28 sm:leading-relaxed sm:text-[15px]">
-                    {activeStep.caption}
+                    {isScenarioActive && activeScenario
+                      ? activeScenario.explanation
+                      : activeStep.caption}
                   </p>
                 ) : (
                   <p className="text-sm text-ink-subtle italic">
                     Walkthrough focus area
                   </p>
+                )}
+
+                {activeScenario && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    {(isScenarioActive
+                      ? activeScenario.failureMetrics
+                      : activeScenario.normalMetrics
+                    ).map((m) => (
+                      <span
+                        key={m.label}
+                        className={`inline-flex items-center gap-1 rounded-xs border px-2 py-0.5 font-mono text-[10px] ${
+                          "alert" in m && m.alert
+                            ? "border-[#DC2626]/40 bg-[#FEF2F2] text-[#B91C1C]"
+                            : "border-rule bg-sheet text-ink-muted"
+                        }`}
+                      >
+                        <span className="opacity-75">{m.label}:</span>
+                        <strong className="font-semibold">{m.value}</strong>
+                      </span>
+                    ))}
+                  </div>
                 )}
               </div>
 

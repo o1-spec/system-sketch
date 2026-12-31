@@ -3083,6 +3083,110 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                     })}
                   </div>
                 </div>
+
+                {(() => {
+                  const prompts: {
+                    id: string;
+                    chapter: CurriculumChapterNumber;
+                    chapterLabel: string;
+                    prompt: string;
+                  }[] = [];
+
+                  if ((state.rubricScores.scope ?? 0) < 2) {
+                    prompts.push({
+                      id: "rev-scope",
+                      chapter: 1,
+                      chapterLabel: "Ch. 1 · Scope",
+                      prompt: `Clarify the functional and non-functional boundaries for ${challenge.shortTitle} and ask any unasked interviewer questions.`,
+                    });
+                  }
+                  if ((state.rubricScores.workload ?? 0) < 2) {
+                    prompts.push({
+                      id: "rev-workload",
+                      chapter: 2,
+                      chapterLabel: "Ch. 2 · Quantify",
+                      prompt: `Re-verify ${challenge.workload.primaryMetricLabel} and ${challenge.workload.peakMetricLabel} with units, and connect the result to a concrete architecture decision.`,
+                    });
+                  }
+                  if ((state.rubricScores.contracts ?? 0) < 2) {
+                    prompts.push({
+                      id: "rev-contracts",
+                      chapter: 3,
+                      chapterLabel: "Ch. 3 · Contracts",
+                      prompt: `Strengthen your API, data ownership, and invariants around: ${challenge.contracts.keyQuestion}`,
+                    });
+                  }
+                  if ((state.rubricScores.baseline ?? 0) < 2) {
+                    prompts.push({
+                      id: "rev-baseline",
+                      chapter: 4,
+                      chapterLabel: "Ch. 4 · Baseline",
+                      prompt: `Trace the full normal path of ${challenge.shortTitle} on My Board and verify every required service and arrow is connected.`,
+                    });
+                  }
+                  if ((state.rubricScores.failure ?? 0) < 2) {
+                    prompts.push({
+                      id: "rev-failure",
+                      chapter: 5,
+                      chapterLabel: "Ch. 5 · Deep-dive",
+                      prompt: `Explain how your design survives ${challenge.incident.title.toLowerCase()} and verify recovery and alerts in Ch. 6.`,
+                    });
+                  }
+                  if (
+                    (state.rubricScores.tradeoffs ?? 0) < 2 &&
+                    !state.breaksFirstNote.trim()
+                  ) {
+                    prompts.push({
+                      id: "rev-tradeoffs",
+                      chapter: 6,
+                      chapterLabel: "Ch. 6 · Operate",
+                      prompt: `Write down what breaks first at 10× traffic and which monitoring alert catches ${challenge.incident.title.toLowerCase()} earliest.`,
+                    });
+                  }
+
+                  return (
+                    <div className="rounded-md border border-cobalt/30 bg-cobalt-tint/35 p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-cobalt">
+                          Revision Prompts
+                        </span>
+                        <span className="font-mono text-[10px] text-ink-subtle">
+                          {prompts.length === 0
+                            ? "All clear ✓"
+                            : `${prompts.length} to revisit`}
+                        </span>
+                      </div>
+
+                      {prompts.length === 0 ? (
+                        <p className="mt-1.5 text-xs text-ink-muted">
+                          Every rubric dimension is strong (12/12). Export your
+                          Design Package (.md) from the More menu to keep your
+                          interview notes.
+                        </p>
+                      ) : (
+                        <ul className="mt-2 space-y-2">
+                          {prompts.slice(0, 4).map((item) => (
+                            <li
+                              key={item.id}
+                              className="rounded border border-rule bg-sheet p-2.5 text-xs"
+                            >
+                              <p className="leading-relaxed text-ink">
+                                {item.prompt}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => selectChapter(item.chapter)}
+                                className="mt-1.5 cursor-pointer font-mono text-[10.5px] font-medium text-cobalt hover:underline"
+                              >
+                                Revisit {item.chapterLabel} →
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             )}
 

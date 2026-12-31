@@ -45,6 +45,7 @@ Apply the SQL migrations in order against your PostgreSQL database:
 psql "$DATABASE_URL" -f supabase/migrations/20261218000001_init_system_sketch.sql
 psql "$DATABASE_URL" -f supabase/migrations/20261219000001_app_owned_auth.sql
 psql "$DATABASE_URL" -f supabase/migrations/20261220000001_board_collaboration.sql
+psql "$DATABASE_URL" -f supabase/migrations/20261231000001_comments_and_checkpoints.sql
 ```
 
 ## Local Development

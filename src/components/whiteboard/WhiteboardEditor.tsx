@@ -14,10 +14,24 @@ import { useRouter } from "next/navigation";
 import { animate, AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { createUserJourneySampleBoard } from "@/data/sample-whiteboard";
 import {
+  createBoard,
   getBoard,
   migrateLegacyBoardIfNeeded,
   saveBoard,
 } from "@/lib/boards-storage";
+import {
+  addLocalCommentReply,
+  createLocalCheckpoint,
+  createLocalCommentThread,
+  deleteLocalCheckpoint,
+  deleteLocalComment,
+  loadLocalCheckpoints,
+  loadLocalComments,
+  toggleLocalCommentResolved,
+  type BoardCheckpoint,
+  type BoardCommentThread,
+  type CommentTargetType,
+} from "@/lib/board-comments-checkpoints";
 import {
   clearPendingCloudEdit,
   readPendingCloudEdit,
@@ -65,6 +79,7 @@ import {
   downloadBoardSvg,
 } from "@/lib/whiteboard-export";
 import { exportBoardToMermaid } from "@/lib/whiteboard-to-mermaid";
+import { FAILURE_SCENARIO_OPTIONS } from "@/lib/walkthrough-failure-scenarios";
 import {
   alignElements,
   applyElementStyle,
@@ -91,6 +106,8 @@ import {
   buildStencilElement,
   type ArchitectureStencil,
 } from "./ArchitectureStencilsDialog";
+import { BoardCheckpointsDrawer } from "./BoardCheckpointsDrawer";
+import { BoardCommentsDrawer } from "./BoardCommentsDrawer";
 import { BoardSwitcherSidebar } from "./BoardSwitcherSidebar";
 import { CanvasMinimap } from "./CanvasMinimap";
 import {
@@ -470,6 +487,19 @@ export function WhiteboardEditor({
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [stencilsOpen, setStencilsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [checkpointsOpen, setCheckpointsOpen] = useState(false);
+  const [commentThreads, setCommentThreads] = useState<BoardCommentThread[]>([]);
+  const [commentsBusy, setCommentsBusy] = useState(false);
+  const [commentsError, setCommentsError] = useState<string | null>(null);
+  const [commentTargetOverride, setCommentTargetOverride] = useState<{
+    targetType: CommentTargetType;
+    targetId: string;
+    label: string;
+  } | null>(null);
+  const [checkpoints, setCheckpoints] = useState<BoardCheckpoint[]>([]);
+  const [checkpointsBusy, setCheckpointsBusy] = useState(false);
+  const [checkpointsError, setCheckpointsError] = useState<string | null>(null);
   const [minimapOpen, setMinimapOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState("");
@@ -2922,6 +2952,387 @@ export function WhiteboardEditor({
     }
   }, []);
 
+  useEffect(() => {
+    if (storageMode === "local") {
+      const raf = window.requestAnimationFrame(() => {
+        setCommentThreads(loadLocalComments(boardId));
+        setCheckpoints(loadLocalCheckpoints(boardId));
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+
+    let cancelled = false;
+    fetch(`/api/boards/${encodeURIComponent(boardId)}/comments`, {
+      cache: "no-store",
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { threads?: BoardCommentThread[] } | null) => {
+        if (!cancelled && Array.isArray(data?.threads)) {
+          setCommentThreads(data.threads);
+        }
+      })
+      .catch(() => {});
+
+    fetch(`/api/boards/${encodeURIComponent(boardId)}/checkpoints`, {
+      cache: "no-store",
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { checkpoints?: BoardCheckpoint[] } | null) => {
+        if (!cancelled && Array.isArray(data?.checkpoints)) {
+          setCheckpoints(data.checkpoints);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [boardId, storageMode]);
+
+  const handleCreateCommentThread = useCallback(
+    async (
+      targetType: CommentTargetType,
+      targetId: string,
+      body: string
+    ) => {
+      setCommentsError(null);
+      if (storageMode === "local") {
+        setCommentThreads(
+          createLocalCommentThread(boardId, { targetType, targetId, body })
+        );
+        setToastMessage("Added comment");
+        return;
+      }
+      setCommentsBusy(true);
+      try {
+        const res = await fetch(
+          `/api/boards/${encodeURIComponent(boardId)}/comments`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ targetType, targetId, body }),
+          }
+        );
+        const data = (await res.json().catch(() => null)) as {
+          threads?: BoardCommentThread[];
+          error?: string;
+        } | null;
+        if (res.ok && Array.isArray(data?.threads)) {
+          setCommentThreads(data.threads);
+          setToastMessage("Added comment");
+        } else {
+          setCommentsError(data?.error || "Could not post comment.");
+        }
+      } catch {
+        setCommentsError("Network error while posting comment.");
+      } finally {
+        setCommentsBusy(false);
+      }
+    },
+    [boardId, storageMode]
+  );
+
+  const handleReplyComment = useCallback(
+    async (threadId: string, body: string) => {
+      setCommentsError(null);
+      if (storageMode === "local") {
+        setCommentThreads(addLocalCommentReply(boardId, threadId, body));
+        return;
+      }
+      setCommentsBusy(true);
+      try {
+        const res = await fetch(
+          `/api/boards/${encodeURIComponent(boardId)}/comments`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ parentId: threadId, body }),
+          }
+        );
+        const data = (await res.json().catch(() => null)) as {
+          threads?: BoardCommentThread[];
+          error?: string;
+        } | null;
+        if (res.ok && Array.isArray(data?.threads)) {
+          setCommentThreads(data.threads);
+        } else {
+          setCommentsError(data?.error || "Could not post reply.");
+        }
+      } catch {
+        setCommentsError("Network error while posting reply.");
+      } finally {
+        setCommentsBusy(false);
+      }
+    },
+    [boardId, storageMode]
+  );
+
+  const handleToggleCommentResolved = useCallback(
+    async (threadId: string, resolved: boolean) => {
+      setCommentsError(null);
+      if (storageMode === "local") {
+        setCommentThreads(
+          toggleLocalCommentResolved(boardId, threadId, resolved)
+        );
+        return;
+      }
+      setCommentsBusy(true);
+      try {
+        const res = await fetch(
+          `/api/boards/${encodeURIComponent(boardId)}/comments/${encodeURIComponent(threadId)}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ resolved }),
+          }
+        );
+        if (res.ok) {
+          setCommentThreads((prev) =>
+            prev.map((t) => (t.id === threadId ? { ...t, resolved } : t))
+          );
+        } else {
+          setCommentsError("Could not update thread status.");
+        }
+      } catch {
+        setCommentsError("Network error while updating thread.");
+      } finally {
+        setCommentsBusy(false);
+      }
+    },
+    [boardId, storageMode]
+  );
+
+  const handleDeleteComment = useCallback(
+    async (commentId: string) => {
+      setCommentsError(null);
+      if (storageMode === "local") {
+        setCommentThreads(deleteLocalComment(boardId, commentId));
+        return;
+      }
+      setCommentsBusy(true);
+      try {
+        const res = await fetch(
+          `/api/boards/${encodeURIComponent(boardId)}/comments/${encodeURIComponent(commentId)}`,
+          { method: "DELETE" }
+        );
+        if (res.ok) {
+          setCommentThreads((prev) =>
+            prev
+              .filter((t) => t.id !== commentId)
+              .map((t) => ({
+                ...t,
+                replies: t.replies.filter((r) => r.id !== commentId),
+              }))
+          );
+        } else {
+          setCommentsError("Could not delete comment.");
+        }
+      } catch {
+        setCommentsError("Network error while deleting comment.");
+      } finally {
+        setCommentsBusy(false);
+      }
+    },
+    [boardId, storageMode]
+  );
+
+  const handleFocusCommentTarget = useCallback(
+    (targetType: CommentTargetType, targetId: string) => {
+      if (targetType === "step") {
+        const step = boardRef.current.steps.find((s) => s.id === targetId);
+        if (step) {
+          setGuidedOpen(true);
+          setActiveAuthorStepId(step.id);
+          fitRectToView(step.focus, false, 72);
+        }
+        return;
+      }
+      const el = boardRef.current.elements.find((e) => e.id === targetId);
+      if (el) {
+        setSelectedIds(new Set([el.id]));
+        const b = getElementBounds(el, boardRef.current.elements);
+        fitRectToView(b, false, 120);
+      }
+    },
+    [fitRectToView]
+  );
+
+  const handleSaveCheckpoint = useCallback(
+    async (name: string) => {
+      setCheckpointsError(null);
+      const current = boardRef.current;
+      if (storageMode === "local") {
+        setCheckpoints(
+          createLocalCheckpoint(boardId, {
+            name,
+            elements: current.elements,
+            steps: current.steps,
+          })
+        );
+        setToastMessage(`Saved checkpoint “${name}”`);
+        return;
+      }
+      setCheckpointsBusy(true);
+      try {
+        const res = await fetch(
+          `/api/boards/${encodeURIComponent(boardId)}/checkpoints`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name,
+              elements: current.elements,
+              steps: current.steps,
+            }),
+          }
+        );
+        const data = (await res.json().catch(() => null)) as {
+          checkpoint?: BoardCheckpoint;
+          error?: string;
+        } | null;
+        if (res.ok && data?.checkpoint) {
+          setCheckpoints((prev) => [data.checkpoint!, ...prev]);
+          setToastMessage(`Saved checkpoint “${name}”`);
+        } else {
+          setCheckpointsError(data?.error || "Could not save checkpoint.");
+        }
+      } catch {
+        setCheckpointsError("Network error while saving checkpoint.");
+      } finally {
+        setCheckpointsBusy(false);
+      }
+    },
+    [boardId, storageMode]
+  );
+
+  const handleRestoreCheckpoint = useCallback(
+    (cp: BoardCheckpoint) => {
+      commit(() => ({
+        elements: JSON.parse(JSON.stringify(cp.elements)) as WhiteboardElement[],
+        steps: JSON.parse(JSON.stringify(cp.steps)) as GuidedStep[],
+      }));
+      setSelectedIds(new Set());
+      setActiveAuthorStepId(null);
+      setToastMessage(`Restored checkpoint “${cp.name}” (Cmd/Ctrl+Z to undo)`);
+    },
+    [commit]
+  );
+
+  const handleRestoreCheckpointAsCopy = useCallback(
+    async (cp: BoardCheckpoint) => {
+      const copyTitle = `${boardTitleRef.current} (${cp.name})`;
+      if (storageMode === "cloud") {
+        setCheckpointsBusy(true);
+        try {
+          const res = await fetch("/api/boards", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: copyTitle,
+              elements: cp.elements,
+              steps: cp.steps,
+            }),
+          });
+          const data = (await res.json().catch(() => null)) as {
+            board?: { id: string };
+          } | null;
+          if (res.ok && data?.board?.id) {
+            router.push(`/editor/cloud/${data.board.id}`);
+            return;
+          }
+        } catch {
+          setCheckpointsError("Could not create cloud copy.");
+        } finally {
+          setCheckpointsBusy(false);
+        }
+        return;
+      }
+      const created = createBoard({
+        title: copyTitle,
+        elements: cp.elements,
+        steps: cp.steps,
+      });
+      router.push(`/editor/${created.id}`);
+    },
+    [router, storageMode]
+  );
+
+  const handleDeleteCheckpoint = useCallback(
+    async (checkpointId: string) => {
+      setCheckpointsError(null);
+      if (storageMode === "local") {
+        setCheckpoints(deleteLocalCheckpoint(boardId, checkpointId));
+        return;
+      }
+      setCheckpointsBusy(true);
+      try {
+        const res = await fetch(
+          `/api/boards/${encodeURIComponent(boardId)}/checkpoints/${encodeURIComponent(checkpointId)}`,
+          { method: "DELETE" }
+        );
+        if (res.ok) {
+          setCheckpoints((prev) => prev.filter((c) => c.id !== checkpointId));
+        } else {
+          setCheckpointsError("Could not delete checkpoint.");
+        }
+      } catch {
+        setCheckpointsError("Network error while deleting checkpoint.");
+      } finally {
+        setCheckpointsBusy(false);
+      }
+    },
+    [boardId, storageMode]
+  );
+
+  const openCommentsCount = useMemo(
+    () => commentThreads.filter((t) => !t.resolved).length,
+    [commentThreads]
+  );
+
+  const openElementCommentCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const t of commentThreads) {
+      if (!t.resolved && t.targetType === "element") {
+        counts.set(t.targetId, (counts.get(t.targetId) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [commentThreads]);
+
+  const activeCommentTarget = useMemo(() => {
+    if (commentTargetOverride) return commentTargetOverride;
+    if (singleSelected) {
+      const lbl =
+        singleSelected.type === "frame"
+          ? singleSelected.name || "Frame"
+          : singleSelected.type === "text"
+            ? singleSelected.text.slice(0, 24) || "Text"
+            : singleSelected.type === "rectangle" ||
+                singleSelected.type === "diamond" ||
+                singleSelected.type === "ellipse" ||
+                singleSelected.type === "arrow"
+              ? singleSelected.label?.trim().split("\n")[0] ||
+                singleSelected.type
+              : singleSelected.type;
+      return {
+        targetType: "element" as const,
+        targetId: singleSelected.id,
+        label: lbl,
+      };
+    }
+    if (activeAuthorStepId) {
+      const step = board.steps.find((s) => s.id === activeAuthorStepId);
+      if (step) {
+        return {
+          targetType: "step" as const,
+          targetId: step.id,
+          label: step.title,
+        };
+      }
+    }
+    return null;
+  }, [commentTargetOverride, singleSelected, activeAuthorStepId, board.steps]);
+
   const commandPaletteItems: CommandPaletteItem[] = useMemo(
     () => [
       {
@@ -3107,6 +3518,26 @@ export function WhiteboardEditor({
             darkCanvas
           );
           setToastMessage("Exported SVG");
+        },
+      },
+      {
+        id: "open-comments",
+        section: "Review",
+        label: "Open comments panel",
+        keywords: "feedback threads review",
+        onSelect: () => {
+          setCheckpointsOpen(false);
+          setCommentsOpen(true);
+        },
+      },
+      {
+        id: "open-checkpoints",
+        section: "History",
+        label: "Save checkpoint / view board history",
+        keywords: "version snapshot restore baseline",
+        onSelect: () => {
+          setCommentsOpen(false);
+          setCheckpointsOpen(true);
         },
       },
       {
@@ -3625,6 +4056,53 @@ export function WhiteboardEditor({
 
           <button
             type="button"
+            onClick={() => {
+              setCheckpointsOpen(false);
+              setCommentTargetOverride(null);
+              setCommentsOpen((v) => !v);
+            }}
+            aria-pressed={commentsOpen}
+            title="Board comments"
+            aria-label="Toggle board comments"
+            className={`relative inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-sm border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt ${
+              commentsOpen
+                ? "border-cobalt bg-cobalt-tint text-cobalt"
+                : "border-rule-strong bg-sheet text-ink hover:border-cobalt hover:text-cobalt"
+            }`}
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M2.5 3.5C2.5 2.95 2.95 2.5 3.5 2.5H12.5C13.05 2.5 13.5 2.95 13.5 3.5V10C13.5 10.55 13.05 11 12.5 11H6L3 13.5V11H3.5C2.95 11 2.5 10.55 2.5 10V3.5Z" />
+            </svg>
+            {openCommentsCount > 0 && (
+              <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-cobalt px-1 font-mono text-[9px] font-semibold text-white">
+                {openCommentsCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCommentsOpen(false);
+              setCheckpointsOpen((v) => !v);
+            }}
+            aria-pressed={checkpointsOpen}
+            title="Named checkpoints & history"
+            aria-label="Toggle checkpoints and history"
+            className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-sm border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt ${
+              checkpointsOpen
+                ? "border-cobalt bg-cobalt-tint text-cobalt"
+                : "border-rule-strong bg-sheet text-ink hover:border-cobalt hover:text-cobalt"
+            }`}
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="5.5" />
+              <path d="M8 5V8.2L10.2 9.5" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setExportOpen(true)}
             title="Export (Image, File, PDF, Archive)"
             aria-label="Export board"
@@ -3997,6 +4475,43 @@ export function WhiteboardEditor({
                 </g>
               )}
 
+              {!isPreviewing && openElementCommentCounts.size > 0 && (
+                <g>
+                  {board.elements.map((el) => {
+                    const count = openElementCommentCounts.get(el.id);
+                    if (!count) return null;
+                    const b = getElementBounds(el, board.elements);
+                    const r = 9 / camera.zoom;
+                    return (
+                      <g
+                        key={`cmt-pin-${el.id}`}
+                        transform={`translate(${b.x + b.width}, ${b.y})`}
+                        className="cursor-pointer"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          setSelectedIds(new Set([el.id]));
+                          setCommentTargetOverride(null);
+                          setCheckpointsOpen(false);
+                          setCommentsOpen(true);
+                        }}
+                      >
+                        <circle r={r} fill="#1B4DFF" stroke="#FCFBF8" strokeWidth={1.5 / camera.zoom} />
+                        <text
+                          y={3.5 / camera.zoom}
+                          textAnchor="middle"
+                          fill="#FFFFFF"
+                          fontSize={10 / camera.zoom}
+                          fontWeight="700"
+                          className="font-mono select-none"
+                        >
+                          {count}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </g>
+              )}
+
               {!isPreviewing && multiSelectionBounds && (
                 <rect
                   x={multiSelectionBounds.x - 6}
@@ -4223,6 +4738,18 @@ export function WhiteboardEditor({
                         {singleSelected.type}
                       </span>
                       <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCommentTargetOverride(null);
+                            setCheckpointsOpen(false);
+                            setCommentsOpen(true);
+                          }}
+                          title="Add comment on this object"
+                          className="cursor-pointer rounded-xs px-1.5 py-0.5 text-[11px] font-medium text-cobalt hover:bg-cobalt-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+                        >
+                          Comment
+                        </button>
                         <button
                           type="button"
                           onClick={duplicateSelected}
@@ -5073,6 +5600,22 @@ export function WhiteboardEditor({
                         >
                           <button
                             type="button"
+                            onClick={() => {
+                              setCommentTargetOverride({
+                                targetType: "step",
+                                targetId: step.id,
+                                label: `Step ${idx + 1}: ${step.title}`,
+                              });
+                              setCheckpointsOpen(false);
+                              setCommentsOpen(true);
+                            }}
+                            title="Comment on this walkthrough step"
+                            className="cursor-pointer rounded-xs px-1.5 py-0.5 font-mono text-[10px] text-ink-muted hover:bg-paper hover:text-cobalt"
+                          >
+                            Comment
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => startReframingStep(step)}
                             title="Reframe this step without losing its title or caption"
                             className={`cursor-pointer rounded-xs px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
@@ -5146,6 +5689,46 @@ export function WhiteboardEditor({
                         placeholder="Optional caption…"
                         className="w-full resize-none rounded-xs border border-rule bg-paper/70 p-1.5 text-[11.5px] leading-snug text-ink-muted placeholder:text-ink-subtle focus-visible:border-cobalt"
                       />
+
+                      <div
+                        className="mt-1.5 flex items-center justify-between gap-2"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <span className="font-mono text-[9.5px] text-ink-subtle">
+                          Failure scenario
+                        </span>
+                        <select
+                          aria-label={`Attach failure scenario to step ${idx + 1}`}
+                          value={step.failureScenarioId ?? ""}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            commit((prev) => ({
+                              ...prev,
+                              steps: prev.steps.map((s) =>
+                                s.id === step.id
+                                  ? {
+                                      ...s,
+                                      failureScenarioId:
+                                        val === "redis-outage" ||
+                                        val === "duplicate-webhook" ||
+                                        val === "hot-partition"
+                                          ? val
+                                          : undefined,
+                                    }
+                                  : s
+                              ),
+                            }));
+                          }}
+                          className="h-6 max-w-[155px] cursor-pointer rounded-xs border border-rule bg-paper px-1.5 font-mono text-[9.5px] text-ink focus:border-cobalt focus:outline-none"
+                        >
+                          <option value="">None</option>
+                          {FAILURE_SCENARIO_OPTIONS.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
                   );
                 })
@@ -5172,6 +5755,33 @@ export function WhiteboardEditor({
             </div>
           </aside>
         )}
+        <BoardCommentsDrawer
+          open={commentsOpen}
+          onClose={() => setCommentsOpen(false)}
+          threads={commentThreads}
+          elements={board.elements}
+          steps={board.steps}
+          activeTarget={activeCommentTarget}
+          busy={commentsBusy}
+          error={commentsError}
+          onCreateThread={handleCreateCommentThread}
+          onReply={handleReplyComment}
+          onToggleResolved={handleToggleCommentResolved}
+          onDelete={handleDeleteComment}
+          onFocusTarget={handleFocusCommentTarget}
+        />
+
+        <BoardCheckpointsDrawer
+          open={checkpointsOpen}
+          onClose={() => setCheckpointsOpen(false)}
+          checkpoints={checkpoints}
+          busy={checkpointsBusy}
+          error={checkpointsError}
+          onSaveCheckpoint={handleSaveCheckpoint}
+          onRestoreCheckpoint={handleRestoreCheckpoint}
+          onRestoreAsCopy={handleRestoreCheckpointAsCopy}
+          onDeleteCheckpoint={handleDeleteCheckpoint}
+        />
       </div>
       {insertMenuPos && (
         <>

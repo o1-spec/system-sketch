@@ -552,6 +552,12 @@ export function validateSnapshot(raw: unknown): SnapshotDecodeResult {
       title: s.title,
       caption: s.caption,
       focus: s.focus,
+      failureScenarioId:
+        s.failureScenarioId === "redis-outage" ||
+        s.failureScenarioId === "duplicate-webhook" ||
+        s.failureScenarioId === "hot-partition"
+          ? s.failureScenarioId
+          : undefined,
     });
   }
 

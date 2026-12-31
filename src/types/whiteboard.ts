@@ -160,11 +160,17 @@ export type WhiteboardElement =
   | ImageElement
   | FrameElement;
 
+export type StepFailureScenarioId =
+  | "redis-outage"
+  | "duplicate-webhook"
+  | "hot-partition";
+
 export interface GuidedStep {
   id: string;
   title: string;
   caption: string;
   focus: Rect;
+  failureScenarioId?: StepFailureScenarioId;
 }
 
 export interface WhiteboardDocument {

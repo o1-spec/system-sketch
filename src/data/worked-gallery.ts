@@ -200,6 +200,7 @@ export const WORKED_GALLERY_DESIGNS: WorkedGalleryDesign[] = [
         caption:
           "If Redis goes offline or a viral key expires, all 320 req/s miss cache at once. Against a 240 req/s Primary DB ceiling, 25% of requests fail (80 failed/s) and p95 latency climbs to 181 ms.",
         focus: { x: 422, y: 60, width: 512, height: 216 },
+        failureScenarioId: "redis-outage",
       },
       {
         id: "vus-step-3",
@@ -428,6 +429,7 @@ export const WORKED_GALLERY_DESIGNS: WorkedGalleryDesign[] = [
         caption:
           "When thousands of mobile clients reconnect after a network drop, jittered backoff spreads reconnects and clients fetch only missed deltas using after_seq instead of reloading full history.",
         focus: { x: 24, y: 228, width: 904, height: 118 },
+        failureScenarioId: "hot-partition",
       },
     ],
   },
@@ -623,6 +625,7 @@ export const WORKED_GALLERY_DESIGNS: WorkedGalleryDesign[] = [
         caption:
           "Two concurrent ride requests can rank the same driver #1. Matching Service executes a conditional claim (CAS / unique active lock on driver_id) in the Assignment Store so at most one ride wins.",
         focus: { x: 214, y: 222, width: 500, height: 158 },
+        failureScenarioId: "hot-partition",
       },
       {
         id: "rm-step-4",
