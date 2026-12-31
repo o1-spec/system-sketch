@@ -12,6 +12,20 @@ type FetchState =
 
 export function PublishedViewerClient({ slug }: { slug: string }) {
   const [state, setState] = useState<FetchState>({ status: "loading" });
+  const [initialStepFromUrl, setInitialStepFromUrl] = useState<number | null>(
+    null
+  );
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => {
+      const raw = new URLSearchParams(window.location.search).get("step");
+      const parsed = raw ? Number.parseInt(raw, 10) : NaN;
+      if (Number.isFinite(parsed) && parsed >= 1) {
+        setInitialStepFromUrl(parsed - 1);
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -128,9 +142,15 @@ export function PublishedViewerClient({ slug }: { slug: string }) {
 
   return (
     <BoardReader
+      key={`${slug}-${initialStepFromUrl ?? "full"}`}
       elements={state.snapshot.elements}
       steps={state.snapshot.steps}
       mode="view"
+      syncStepUrl
+      initialWalkthroughActive={
+        initialStepFromUrl !== null && state.snapshot.steps.length > 0
+      }
+      initialStepIndex={initialStepFromUrl ?? 0}
       sourceLabel={state.snapshot.title}
     />
   );

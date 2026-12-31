@@ -20,6 +20,7 @@ type ViewState =
       snapshot: PortableBoardSnapshot;
       sourceLabel: string;
       autoStartWalkthrough: boolean;
+      initialStepIndex: number;
     }
   | { status: "error"; reason: SnapshotErrorReason; message: string };
 
@@ -35,6 +36,12 @@ export function ViewPageClient() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadFromLocation = useCallback(() => {
+    const params = new URLSearchParams(window.location.search);
+    const rawStep = params.get("step");
+    const parsedStep = rawStep ? Number.parseInt(rawStep, 10) : NaN;
+    const hasStepParam = Number.isFinite(parsedStep) && parsedStep >= 1;
+    const initialStepIndex = hasStepParam ? parsedStep - 1 : 0;
+
     const hash = window.location.hash;
     if (hash && hash.length > 1) {
       const result = decodeSnapshotFromHash(hash);
@@ -43,7 +50,8 @@ export function ViewPageClient() {
           status: "ready",
           snapshot: result.snapshot,
           sourceLabel: "Shared snapshot link",
-          autoStartWalkthrough: false,
+          autoStartWalkthrough: hasStepParam,
+          initialStepIndex,
         });
       } else {
         setState({
@@ -55,7 +63,6 @@ export function ViewPageClient() {
       return;
     }
 
-    const params = new URLSearchParams(window.location.search);
     if (params.get("sample") === "workshop") {
       const sample = createUserJourneySampleBoard();
       setState({
@@ -68,6 +75,7 @@ export function ViewPageClient() {
         },
         sourceLabel: "Workshop Plan · Interactive Sample",
         autoStartWalkthrough: true,
+        initialStepIndex,
       });
       return;
     }
@@ -110,6 +118,7 @@ export function ViewPageClient() {
             snapshot: result.snapshot,
             sourceLabel: file.name,
             autoStartWalkthrough: false,
+            initialStepIndex: 0,
           });
         } else {
           setState({
@@ -150,11 +159,13 @@ export function ViewPageClient() {
 
       {state.status === "ready" && (
         <BoardReader
-          key={`${state.sourceLabel}-${state.snapshot.elements.length}-${state.snapshot.steps.length}-${state.autoStartWalkthrough}`}
+          key={`${state.sourceLabel}-${state.snapshot.elements.length}-${state.snapshot.steps.length}-${state.autoStartWalkthrough}-${state.initialStepIndex}`}
           elements={state.snapshot.elements}
           steps={state.snapshot.steps}
           mode="view"
+          syncStepUrl
           initialWalkthroughActive={state.autoStartWalkthrough}
+          initialStepIndex={state.initialStepIndex}
           sourceLabel={state.sourceLabel}
           onRequestOpenFile={handleOpenFileClick}
         />

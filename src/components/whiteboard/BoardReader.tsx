@@ -34,7 +34,11 @@ interface BoardReaderProps {
   mode: "view" | "preview";
   initialWalkthroughActive?: boolean;
   initialStepIndex?: number;
+  syncStepUrl?: boolean;
   sourceLabel?: string;
+  backHref?: string;
+  backLabel?: string;
+  onDuplicateToEditor?: () => void;
   onExitPreview?: () => void;
   onRequestOpenFile?: () => void;
 }
@@ -45,7 +49,11 @@ export function BoardReader({
   mode,
   initialWalkthroughActive = false,
   initialStepIndex = 0,
+  syncStepUrl = false,
   sourceLabel,
+  backHref,
+  backLabel,
+  onDuplicateToEditor,
   onExitPreview,
   onRequestOpenFile,
 }: BoardReaderProps) {
@@ -58,6 +66,7 @@ export function BoardReader({
   const [stepIndex, setStepIndex] = useState(() =>
     steps.length > 0 ? Math.min(Math.max(initialStepIndex, 0), steps.length - 1) : 0
   );
+  const [copiedStepLink, setCopiedStepLink] = useState(false);
 
   const canvasBoxRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState({ width: 1000, height: 640 });
@@ -173,6 +182,34 @@ export function BoardReader({
     });
     return () => window.cancelAnimationFrame(frame);
   }, [activeStep, computeAndMoveToRect, handleFitBoard]);
+
+  useEffect(() => {
+    if (!syncStepUrl || mode !== "view") return;
+    const url = new URL(window.location.href);
+    if (walkthroughActive && steps.length > 0) {
+      url.searchParams.set("step", String(safeStepIndex + 1));
+    } else {
+      url.searchParams.delete("step");
+    }
+    const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl !== currentUrl) {
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }, [syncStepUrl, mode, walkthroughActive, safeStepIndex, steps.length]);
+
+  const handleCopyStepLink = useCallback(async () => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("step", String(safeStepIndex + 1));
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      setCopiedStepLink(true);
+      window.setTimeout(() => setCopiedStepLink(false), 2000);
+    } catch {
+      return;
+    }
+  }, [safeStepIndex]);
 
   const handleStartWalkthrough = useCallback(() => {
     if (steps.length === 0) return;
@@ -478,7 +515,26 @@ export function BoardReader({
             </button>
           )}
 
-          {mode === "view" && !walkthroughActive && (
+          {mode === "view" && onDuplicateToEditor && (
+            <button
+              type="button"
+              onClick={onDuplicateToEditor}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-sm bg-ink px-3 text-xs font-medium text-sheet transition-colors hover:bg-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+            >
+              <span>Duplicate &amp; edit</span>
+            </button>
+          )}
+
+          {mode === "view" && backHref && (
+            <Link
+              href={backHref}
+              className="hidden h-8 items-center rounded-sm border border-rule-strong bg-sheet px-2.5 text-xs font-medium text-ink-muted transition-colors hover:border-cobalt hover:text-cobalt sm:inline-flex focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+            >
+              ← {backLabel ?? "Back"}
+            </Link>
+          )}
+
+          {mode === "view" && !walkthroughActive && !backHref && (
             <Link
               href="/boards"
               className="hidden h-8 items-center rounded-sm border border-rule-strong bg-sheet px-2.5 text-xs font-medium text-ink-muted transition-colors hover:border-cobalt hover:text-cobalt sm:inline-flex focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
@@ -621,6 +677,16 @@ export function BoardReader({
                     /
                   </span>
                   <span className="truncate font-medium text-ink">{activeStep.title}</span>
+                  {mode === "view" && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyStepLink()}
+                      title="Copy direct link to this step"
+                      className="ml-1 inline-flex cursor-pointer items-center gap-1 rounded-xs border border-rule-strong bg-sheet px-1.5 py-0.5 font-mono text-[9.5px] font-medium tracking-normal text-ink-muted normal-case transition-colors hover:border-cobalt hover:text-cobalt focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cobalt"
+                    >
+                      {copiedStepLink ? "Copied step link ✓" : "Copy step link"}
+                    </button>
+                  )}
                 </div>
 
                 {activeStep.caption ? (
