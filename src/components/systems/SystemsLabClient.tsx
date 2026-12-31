@@ -966,7 +966,7 @@ export function SystemsLabClient() {
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:col-span-6">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5 lg:col-span-6">
               <div className="rounded-sm border border-rule bg-sheet px-3 py-2">
                 <p className="font-mono text-[9.5px] text-ink-subtle uppercase">
                   Status
@@ -977,10 +977,18 @@ export function SystemsLabClient() {
               </div>
               <div className="rounded-sm border border-rule bg-sheet px-3 py-2">
                 <p className="font-mono text-[9.5px] text-ink-subtle uppercase">
-                  Throughput
+                  Incoming
                 </p>
                 <p className="mt-0.5 font-mono text-xs font-semibold text-ink">
                   {rps} req/s
+                </p>
+              </div>
+              <div className="rounded-sm border border-rule bg-sheet px-3 py-2">
+                <p className="font-mono text-[9.5px] text-ink-subtle uppercase">
+                  Successful
+                </p>
+                <p className="mt-0.5 font-mono text-xs font-semibold text-ink">
+                  {Math.max(0, Math.round(rps * (1 - metrics.errorPct / 100)))} req/s
                 </p>
               </div>
               <div className="rounded-sm border border-rule bg-sheet px-3 py-2">
@@ -993,7 +1001,7 @@ export function SystemsLabClient() {
               </div>
               <div className="rounded-sm border border-rule bg-sheet px-3 py-2">
                 <p className="font-mono text-[9.5px] text-ink-subtle uppercase">
-                  Errors
+                  Error rate
                 </p>
                 <p
                   className={`mt-0.5 font-mono text-xs font-semibold ${
@@ -1002,6 +1010,11 @@ export function SystemsLabClient() {
                 >
                   {metrics.errorPct}%
                 </p>
+                {metrics.errorPct > 0 && (
+                  <p className="mt-0.5 font-mono text-[9.5px] text-ink-subtle">
+                    {rps - Math.max(0, Math.round(rps * (1 - metrics.errorPct / 100)))} failed/s
+                  </p>
+                )}
               </div>
             </div>
           </div>

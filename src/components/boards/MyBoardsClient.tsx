@@ -279,20 +279,33 @@ export function MyBoardsClient() {
         return;
       }
 
+      const targetBoard = cloudBoards.find((b) => b.id === id);
       try {
         const res = await fetch(`/api/boards/${encodeURIComponent(id)}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ title: nextTitle }),
+          body: JSON.stringify({
+            title: nextTitle,
+            ...(typeof targetBoard?.revision === "number"
+              ? { expectedRevision: targetBoard.revision }
+              : {}),
+          }),
         });
         if (res.ok) {
           await refreshCloudBoards();
+        } else if (res.status === 409) {
+          await refreshCloudBoards();
+          setBannerError(
+            "This board was updated in another tab. We refreshed the latest version—please retry renaming."
+          );
+        } else {
+          setBannerError("Could not rename cloud board.");
         }
       } catch {
         setBannerError("Could not rename cloud board.");
       }
     },
-    [renameDraft, refreshLocalBoards, refreshCloudBoards]
+    [renameDraft, cloudBoards, refreshLocalBoards, refreshCloudBoards]
   );
 
   const handleDuplicate = useCallback(

@@ -137,18 +137,58 @@ export async function PATCH(
   if (
     typeof body.title === "string" &&
     body.elements === undefined &&
-    body.steps === undefined &&
-    body.expectedRevision === undefined
+    body.steps === undefined
   ) {
     const nextTitle = body.title.trim().slice(0, 140) || "Untitled Board";
-    const { rows } = await pool.query<BoardDbRow>(
-      `update public.boards
-       set title = $1, updated_at = now()
-       where id = $2
-       returning *`,
-      [nextTitle, id]
-    );
+    const hasExpectedRevision = typeof body.expectedRevision === "number";
+    const { rows } = hasExpectedRevision
+      ? await pool.query<BoardDbRow>(
+          `update public.boards
+           set title = $1,
+               revision = revision + 1,
+               updated_at = now()
+           where id = $2
+             and revision = $3
+           returning *`,
+          [nextTitle, id, body.expectedRevision]
+        )
+      : await pool.query<BoardDbRow>(
+          `update public.boards
+           set title = $1,
+               revision = revision + 1,
+               updated_at = now()
+           where id = $2
+           returning *`,
+          [nextTitle, id]
+        );
     if (!rows[0]) {
+      if (hasExpectedRevision) {
+        const existing = await pool.query<{
+          id: string;
+          revision: number;
+          updated_at: string | Date;
+        }>(
+          `select id, revision, updated_at
+           from public.boards
+           where id = $1
+           limit 1`,
+          [id]
+        );
+        if (existing.rows[0]) {
+          const row = existing.rows[0];
+          return NextResponse.json(
+            {
+              error: "conflict",
+              serverRevision: Number(row.revision),
+              serverUpdatedAt:
+                row.updated_at instanceof Date
+                  ? row.updated_at.toISOString()
+                  : String(row.updated_at),
+            },
+            { status: 409, headers: NO_STORE }
+          );
+        }
+      }
       return NextResponse.json(
         { error: "Board not found." },
         { status: 404, headers: NO_STORE }

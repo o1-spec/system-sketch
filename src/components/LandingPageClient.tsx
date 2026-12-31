@@ -2,8 +2,10 @@
 
 import { useMemo, useRef } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "motion/react";
-import { createUserJourneySampleBoard } from "@/data/sample-whiteboard";
+import { createUrlShortenerWalkthroughBoard } from "@/data/sample-whiteboard";
+import { createBoard } from "@/lib/boards-storage";
 import {
   GuidedBoardDemo,
   type GuidedBoardDemoHandle,
@@ -11,12 +13,22 @@ import {
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 
 export function LandingPageClient() {
+  const router = useRouter();
   const demoRef = useRef<GuidedBoardDemoHandle | null>(null);
   const prefersReducedMotion = Boolean(useReducedMotion());
-  const sampleBoard = useMemo(() => createUserJourneySampleBoard(), []);
+  const sampleBoard = useMemo(() => createUrlShortenerWalkthroughBoard(), []);
 
   const handleStepDemo = () => {
     demoRef.current?.focusDemo();
+  };
+
+  const handleOpenDemoInEditor = () => {
+    const created = createBoard({
+      title: sampleBoard.title,
+      elements: sampleBoard.elements,
+      steps: sampleBoard.steps,
+    });
+    router.push(`/editor/${created.id}`);
   };
 
   return (
@@ -154,9 +166,9 @@ export function LandingPageClient() {
 
             <div className="mt-8 border-t border-rule pt-5">
               <p className="font-mono text-[11px] leading-relaxed text-ink-subtle">
-                Step through this <span className="text-ink">Workshop Plan</span>{" "}
-                with <span className="text-ink">Back</span> and{" "}
-                <span className="text-ink">Next</span>, or click{" "}
+                Step through the <span className="text-ink">Viral URL Shortener</span>{" "}
+                walkthrough with <span className="text-ink">Back</span> and{" "}
+                <span className="text-ink">Next</span>,{" "}
                 <button
                   type="button"
                   onClick={handleStepDemo}
@@ -164,7 +176,21 @@ export function LandingPageClient() {
                 >
                   advance preview
                 </button>
-                .
+                ,{" "}
+                <button
+                  type="button"
+                  onClick={handleOpenDemoInEditor}
+                  className="cursor-pointer text-cobalt underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+                >
+                  open this diagram in the editor
+                </button>
+                , or{" "}
+                <Link
+                  href="/systems"
+                  className="text-cobalt underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+                >
+                  trigger the Redis outage in System Lab →
+                </Link>
               </p>
             </div>
           </motion.div>

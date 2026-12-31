@@ -1644,6 +1644,20 @@ export function WhiteboardEditor({
     pasteCopiedElements,
   ]);
 
+  const handleUndo = useCallback(() => {
+    setSelectedIds(new Set());
+    setInlineEditId(null);
+    setDraftFrameRect(null);
+    undo();
+  }, [undo]);
+
+  const handleRedo = useCallback(() => {
+    setSelectedIds(new Set());
+    setInlineEditId(null);
+    setDraftFrameRect(null);
+    redo();
+  }, [redo]);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.code === "Space" && !isEditableTarget(event.target)) {
@@ -1700,7 +1714,7 @@ export function WhiteboardEditor({
       }
       if (mod && event.key.toLowerCase() === "z" && !event.shiftKey) {
         event.preventDefault();
-        undo();
+        handleUndo();
         return;
       }
       if (
@@ -1708,7 +1722,7 @@ export function WhiteboardEditor({
         (mod && event.key.toLowerCase() === "y")
       ) {
         event.preventDefault();
-        redo();
+        handleRedo();
         return;
       }
       if (mod && event.key.toLowerCase() === "d") {
@@ -1785,8 +1799,8 @@ export function WhiteboardEditor({
     copySelectedElements,
     copySelectedStyle,
     pasteSelectedStyle,
-    undo,
-    redo,
+    handleUndo,
+    handleRedo,
     deleteSelected,
     duplicateSelected,
     groupSelected,
@@ -3421,7 +3435,7 @@ export function WhiteboardEditor({
             <>
               <button
                 type="button"
-                onClick={undo}
+                onClick={handleUndo}
                 disabled={!canUndo}
                 aria-label="Undo"
                 title="Undo (Cmd/Ctrl+Z)"
@@ -3497,7 +3511,7 @@ export function WhiteboardEditor({
               </button>
               <button
                 type="button"
-                onClick={redo}
+                onClick={handleRedo}
                 disabled={!canRedo}
                 aria-label="Redo"
                 title="Redo (Cmd/Ctrl+Shift+Z)"
