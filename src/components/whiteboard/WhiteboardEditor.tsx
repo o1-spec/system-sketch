@@ -4198,7 +4198,9 @@ export function WhiteboardEditor({
                 exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
                 transition={{ duration: prefersReducedMotion ? 0 : 0.14 }}
                 aria-label="Selection properties"
-                className="fixed inset-x-0 bottom-0 z-30 max-h-[46dvh] w-full overflow-y-auto rounded-t-lg border-t border-rule-strong bg-paper/98 p-3.5 pb-[max(0.85rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_-14px_rgba(27,26,23,0.22)] backdrop-blur-xs sm:absolute sm:inset-x-auto sm:top-3 sm:left-3 sm:bottom-auto sm:z-10 sm:max-h-none sm:w-[248px] sm:rounded-md sm:border sm:p-3 sm:pb-3 sm:shadow-[0_1px_2px_rgba(27,26,23,0.05),0_12px_24px_-16px_rgba(27,26,23,0.18)]"
+                className={`fixed inset-x-0 bottom-0 z-30 max-h-[46dvh] w-full overflow-y-auto rounded-t-lg border-t border-rule-strong bg-paper/98 p-3.5 pb-[max(0.85rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_-14px_rgba(27,26,23,0.22)] backdrop-blur-xs sm:absolute sm:inset-x-auto sm:top-3 sm:bottom-auto sm:z-10 sm:max-h-none sm:w-[248px] sm:rounded-md sm:border sm:p-3 sm:pb-3 sm:shadow-[0_1px_2px_rgba(27,26,23,0.05),0_12px_24px_-16px_rgba(27,26,23,0.18)] sm:transition-[left] sm:duration-200 sm:ease-out ${
+                  switcherOpen ? "sm:left-[268px]" : "sm:left-3"
+                }`}
               >
                 {singleSelected ? (
                   <div className="space-y-2.5">
@@ -4788,7 +4790,9 @@ export function WhiteboardEditor({
 
           {!isPreviewing && (
             <div
-              className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-3 z-10 flex items-center gap-1 rounded-sm border border-rule-strong bg-paper/95 p-1 shadow-[0_1px_2px_rgba(27,26,23,0.06)]"
+              className={`absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 flex items-center gap-1 rounded-sm border border-rule-strong bg-paper/95 p-1 shadow-[0_1px_2px_rgba(27,26,23,0.06)] transition-[left] duration-200 ease-out ${
+                switcherOpen ? "left-[268px]" : "left-3"
+              }`}
               role="group"
               aria-label="Zoom and view controls"
             >

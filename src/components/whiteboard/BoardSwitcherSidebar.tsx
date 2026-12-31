@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   addBoardFolder,
   assignBoardToFolder,
@@ -32,6 +33,7 @@ export function BoardSwitcherSidebar({
   onClose,
 }: BoardSwitcherSidebarProps) {
   const router = useRouter();
+  const prefersReducedMotion = Boolean(useReducedMotion());
   const [localBoards, setLocalBoards] = useState<BoardListEntry[]>([]);
   const [cloudBoards, setCloudBoards] = useState<CloudBoardItem[]>([]);
   const [foldersState, setFoldersState] = useState<BoardFoldersState>({
@@ -69,8 +71,6 @@ export function BoardSwitcherSidebar({
       window.cancelAnimationFrame(raf);
     };
   }, [open, isSignedIn, currentBoardId]);
-
-  if (!open) return null;
 
   const query = search.trim().toLowerCase();
 
@@ -118,10 +118,20 @@ export function BoardSwitcherSidebar({
   }
 
   return (
-    <aside
-      aria-label="Board switcher and folders"
-      className="no-scrollbar z-20 flex w-[256px] shrink-0 flex-col border-r border-rule bg-paper text-ink overflow-y-auto"
-    >
+    <AnimatePresence>
+      {open && (
+        <motion.aside
+          key="board-switcher-sidebar"
+          initial={prefersReducedMotion ? { opacity: 0 } : { x: -264, opacity: 0 }}
+          animate={{ x: 0, opacity: 1 }}
+          exit={prefersReducedMotion ? { opacity: 0 } : { x: -264, opacity: 0 }}
+          transition={{
+            duration: prefersReducedMotion ? 0 : 0.22,
+            ease: [0.22, 1, 0.36, 1],
+          }}
+          aria-label="Board switcher and folders"
+          className="no-scrollbar absolute inset-y-0 left-0 z-20 flex w-[256px] flex-col overflow-y-auto border-r border-rule-strong bg-paper/96 text-ink shadow-[12px_0_32px_-16px_rgba(27,26,23,0.22)] backdrop-blur-sm"
+        >
       <div className="flex items-center justify-between gap-2 border-b border-rule px-3 py-2.5">
         <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.08em] text-ink-subtle">
           Boards &amp; Folders
@@ -286,6 +296,8 @@ export function BoardSwitcherSidebar({
           })
         )}
       </div>
-    </aside>
+        </motion.aside>
+      )}
+    </AnimatePresence>
   );
 }
