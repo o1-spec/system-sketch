@@ -104,6 +104,7 @@ import {
 import {
   ArchitectureStencilsDialog,
   buildStencilElement,
+  type ArchitecturePattern,
   type ArchitectureStencil,
 } from "./ArchitectureStencilsDialog";
 import { BoardCheckpointsDrawer } from "./BoardCheckpointsDrawer";
@@ -2934,6 +2935,26 @@ export function WhiteboardEditor({
       setSelectedIds(new Set([el.id]));
       setTool("select");
       setToastMessage(`Inserted ${stencil.name}`);
+    },
+    [commit]
+  );
+
+  const handleInsertPattern = useCallback(
+    (pattern: ArchitecturePattern) => {
+      const cam = cameraRef.current;
+      const rect = canvasRef.current?.getBoundingClientRect();
+      const cx = rect ? (rect.width / 2 - cam.x) / cam.zoom : 360;
+      const cy = rect ? (rect.height / 2 - cam.y) / cam.zoom : 240;
+      const built = pattern.build(cx, cy);
+      const frames = built.filter((el) => el.type === "frame");
+      const others = built.filter((el) => el.type !== "frame");
+      commit((prev) => ({
+        ...prev,
+        elements: [...frames, ...prev.elements, ...others],
+      }));
+      setSelectedIds(new Set(built.map((el) => el.id)));
+      setTool("select");
+      setToastMessage(`Inserted pattern: ${pattern.name}`);
     },
     [commit]
   );
@@ -5908,6 +5929,7 @@ export function WhiteboardEditor({
         open={stencilsOpen}
         onClose={() => setStencilsOpen(false)}
         onInsertStencil={handleInsertStencil}
+        onInsertPattern={handleInsertPattern}
       />
 
       <CommandPaletteModal

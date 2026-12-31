@@ -22,6 +22,15 @@ export interface ArchitectureStencil {
   strokeStyle?: ElementStrokeStyle;
 }
 
+export interface ArchitecturePattern {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  nodeCount: number;
+  build: (centerX: number, centerY: number) => WhiteboardElement[];
+}
+
 const STENCILS: ArchitectureStencil[] = [
   {
     id: "load-balancer",
@@ -159,6 +168,415 @@ const STENCILS: ArchitectureStencil[] = [
   },
 ];
 
+const PATTERNS: ArchitecturePattern[] = [
+  {
+    id: "cache-aside",
+    name: "Cache-Aside + Singleflight",
+    category: "Caching",
+    description:
+      "Read cache first, coalesce concurrent hot-key misses, and refill Redis from Primary DB.",
+    nodeCount: 4,
+    build: (cx, cy) => {
+      const ox = Math.round(cx - 250);
+      const oy = Math.round(cy - 115);
+      const frameId = createId("frame");
+      const svcId = createId("rect");
+      const redisId = createId("rect");
+      const coalId = createId("rect");
+      const dbId = createId("rect");
+      return [
+        {
+          id: frameId,
+          type: "frame",
+          x: ox,
+          y: oy,
+          width: 500,
+          height: 230,
+          name: "Cache-Aside Pattern",
+          stroke: "cobalt",
+          strokeStyle: "dashed",
+        },
+        {
+          id: svcId,
+          type: "rectangle",
+          x: ox + 22,
+          y: oy + 76,
+          width: 138,
+          height: 72,
+          label: "API Service\nRead Path",
+          stroke: "ink",
+          fill: "sheet",
+        },
+        {
+          id: redisId,
+          type: "rectangle",
+          x: ox + 324,
+          y: oy + 26,
+          width: 152,
+          height: 68,
+          label: "Redis Cache\nFast Hit",
+          stroke: "emerald",
+          fill: "emerald-tint",
+        },
+        {
+          id: coalId,
+          type: "rectangle",
+          x: ox + 178,
+          y: oy + 144,
+          width: 132,
+          height: 66,
+          label: "Singleflight\nCoalescer",
+          stroke: "cobalt",
+          fill: "cobalt-tint",
+        },
+        {
+          id: dbId,
+          type: "rectangle",
+          x: ox + 324,
+          y: oy + 140,
+          width: 152,
+          height: 70,
+          label: "Primary DB\n1 Read / Miss",
+          stroke: "amber",
+          fill: "amber-tint",
+        },
+        {
+          id: createId("arrow"),
+          type: "arrow",
+          start: { x: ox + 160, y: oy + 96 },
+          end: { x: ox + 324, y: oy + 60 },
+          startBinding: { elementId: svcId, rx: 1, ry: 0.3 },
+          endBinding: { elementId: redisId, rx: 0, ry: 0.5 },
+          label: "GET key",
+          stroke: "emerald",
+        },
+        {
+          id: createId("arrow"),
+          type: "arrow",
+          start: { x: ox + 160, y: oy + 132 },
+          end: { x: ox + 178, y: oy + 174 },
+          startBinding: { elementId: svcId, rx: 1, ry: 0.75 },
+          endBinding: { elementId: coalId, rx: 0, ry: 0.5 },
+          label: "Miss",
+          stroke: "amber",
+          dashed: true,
+        },
+        {
+          id: createId("arrow"),
+          type: "arrow",
+          start: { x: ox + 310, y: oy + 176 },
+          end: { x: ox + 324, y: oy + 176 },
+          startBinding: { elementId: coalId, rx: 1, ry: 0.5 },
+          endBinding: { elementId: dbId, rx: 0, ry: 0.5 },
+          stroke: "amber",
+        },
+      ];
+    },
+  },
+  {
+    id: "transactional-outbox",
+    name: "Transactional Outbox",
+    category: "Reliability",
+    description:
+      "Write domain state and outbox event in one DB transaction, then relay asynchronously to the broker.",
+    nodeCount: 4,
+    build: (cx, cy) => {
+      const ox = Math.round(cx - 280);
+      const oy = Math.round(cy - 80);
+      const frameId = createId("frame");
+      const svcId = createId("rect");
+      const dbId = createId("rect");
+      const relayId = createId("rect");
+      const busId = createId("rect");
+      return [
+        {
+          id: frameId,
+          type: "frame",
+          x: ox,
+          y: oy,
+          width: 560,
+          height: 162,
+          name: "Transactional Outbox",
+          stroke: "emerald",
+          strokeStyle: "dashed",
+        },
+        {
+          id: svcId,
+          type: "rectangle",
+          x: ox + 18,
+          y: oy + 46,
+          width: 118,
+          height: 70,
+          label: "Service\nAtomic Tx",
+          stroke: "ink",
+          fill: "sheet",
+        },
+        {
+          id: dbId,
+          type: "rectangle",
+          x: ox + 162,
+          y: oy + 46,
+          width: 126,
+          height: 70,
+          label: "DB + Outbox\nSame Tx",
+          stroke: "emerald",
+          fill: "emerald-tint",
+        },
+        {
+          id: relayId,
+          type: "rectangle",
+          x: ox + 314,
+          y: oy + 46,
+          width: 106,
+          height: 70,
+          label: "Outbox\nRelay",
+          stroke: "cobalt",
+          fill: "cobalt-tint",
+        },
+        {
+          id: busId,
+          type: "rectangle",
+          x: ox + 444,
+          y: oy + 46,
+          width: 98,
+          height: 70,
+          label: "Event Bus\nKafka",
+          stroke: "cobalt",
+          fill: "paper",
+        },
+        {
+          id: createId("arrow"),
+          type: "arrow",
+          start: { x: ox + 136, y: oy + 81 },
+          end: { x: ox + 162, y: oy + 81 },
+          startBinding: { elementId: svcId, rx: 1, ry: 0.5 },
+          endBinding: { elementId: dbId, rx: 0, ry: 0.5 },
+          stroke: "emerald",
+        },
+        {
+          id: createId("arrow"),
+          type: "arrow",
+          start: { x: ox + 288, y: oy + 81 },
+          end: { x: ox + 314, y: oy + 81 },
+          startBinding: { elementId: dbId, rx: 1, ry: 0.5 },
+          endBinding: { elementId: relayId, rx: 0, ry: 0.5 },
+          stroke: "cobalt",
+          dashed: true,
+        },
+        {
+          id: createId("arrow"),
+          type: "arrow",
+          start: { x: ox + 420, y: oy + 81 },
+          end: { x: ox + 444, y: oy + 81 },
+          startBinding: { elementId: relayId, rx: 1, ry: 0.5 },
+          endBinding: { elementId: busId, rx: 0, ry: 0.5 },
+          stroke: "cobalt",
+        },
+      ];
+    },
+  },
+  {
+    id: "retry-queue-dlq",
+    name: "Retry Queue + DLQ",
+    category: "Messaging",
+    description:
+      "Absorb spikes in a durable queue, retry transient failures with backoff, and isolate poison pills in a DLQ.",
+    nodeCount: 4,
+    build: (cx, cy) => {
+      const ox = Math.round(cx - 260);
+      const oy = Math.round(cy - 110);
+      const frameId = createId("frame");
+      const prodId = createId("rect");
+      const qId = createId("rect");
+      const workerId = createId("rect");
+      const dlqId = createId("rect");
+      return [
+        {
+          id: frameId,
+          type: "frame",
+          x: ox,
+          y: oy,
+          width: 520,
+          height: 222,
+          name: "Async Queue + DLQ",
+          stroke: "cobalt",
+          strokeStyle: "dashed",
+        },
+        {
+          id: prodId,
+          type: "rectangle",
+          x: ox + 20,
+          y: oy + 34,
+          width: 126,
+          height: 68,
+          label: "Producer API\n202 Accepted",
+          stroke: "ink",
+          fill: "sheet",
+        },
+        {
+          id: qId,
+          type: "rectangle",
+          x: ox + 194,
+          y: oy + 34,
+          width: 132,
+          height: 68,
+          label: "Durable Queue\nBackoff Retry",
+          stroke: "cobalt",
+          fill: "cobalt-tint",
+        },
+        {
+          id: workerId,
+          type: "rectangle",
+          x: ox + 374,
+          y: oy + 34,
+          width: 126,
+          height: 68,
+          label: "Worker Pool\nIdempotent",
+          stroke: "ink",
+          fill: "paper",
+        },
+        {
+          id: dlqId,
+          type: "rectangle",
+          x: ox + 356,
+          y: oy + 140,
+          width: 144,
+          height: 62,
+          label: "Dead-Letter Queue\nAfter 3 retries",
+          stroke: "coral",
+          fill: "coral-tint",
+          dashed: true,
+        },
+        {
+          id: createId("arrow"),
+          type: "arrow",
+          start: { x: ox + 146, y: oy + 68 },
+          end: { x: ox + 194, y: oy + 68 },
+          startBinding: { elementId: prodId, rx: 1, ry: 0.5 },
+          endBinding: { elementId: qId, rx: 0, ry: 0.5 },
+          label: "Enqueue",
+          stroke: "cobalt",
+        },
+        {
+          id: createId("arrow"),
+          type: "arrow",
+          start: { x: ox + 326, y: oy + 68 },
+          end: { x: ox + 374, y: oy + 68 },
+          startBinding: { elementId: qId, rx: 1, ry: 0.5 },
+          endBinding: { elementId: workerId, rx: 0, ry: 0.5 },
+          label: "Consume",
+          stroke: "cobalt",
+        },
+        {
+          id: createId("arrow"),
+          type: "arrow",
+          start: { x: ox + 437, y: oy + 102 },
+          end: { x: ox + 437, y: oy + 140 },
+          startBinding: { elementId: workerId, rx: 0.5, ry: 1 },
+          endBinding: { elementId: dlqId, rx: 0.5, ry: 0 },
+          label: "Poison pill",
+          stroke: "coral",
+          dashed: true,
+        },
+      ];
+    },
+  },
+  {
+    id: "primary-replica",
+    name: "Primary + Read Replica",
+    category: "Data",
+    description:
+      "Split writes to Primary DB and fan out heavy read queries to an async Read Replica.",
+    nodeCount: 3,
+    build: (cx, cy) => {
+      const ox = Math.round(cx - 230);
+      const oy = Math.round(cy - 110);
+      const frameId = createId("frame");
+      const routerId = createId("rect");
+      const primaryId = createId("rect");
+      const replicaId = createId("rect");
+      return [
+        {
+          id: frameId,
+          type: "frame",
+          x: ox,
+          y: oy,
+          width: 460,
+          height: 218,
+          name: "Read / Write Split",
+          stroke: "emerald",
+          strokeStyle: "dashed",
+        },
+        {
+          id: routerId,
+          type: "rectangle",
+          x: ox + 22,
+          y: oy + 76,
+          width: 146,
+          height: 70,
+          label: "Data Access Layer\nRW Router",
+          stroke: "cobalt",
+          fill: "cobalt-tint",
+        },
+        {
+          id: primaryId,
+          type: "rectangle",
+          x: ox + 276,
+          y: oy + 26,
+          width: 162,
+          height: 68,
+          label: "Primary DB\nWrites + Strong Reads",
+          stroke: "emerald",
+          fill: "emerald-tint",
+        },
+        {
+          id: replicaId,
+          type: "rectangle",
+          x: ox + 276,
+          y: oy + 128,
+          width: 162,
+          height: 68,
+          label: "Read Replica\nEventual Reads",
+          stroke: "emerald",
+          fill: "sheet",
+          dashed: true,
+        },
+        {
+          id: createId("arrow"),
+          type: "arrow",
+          start: { x: ox + 168, y: oy + 96 },
+          end: { x: ox + 276, y: oy + 60 },
+          startBinding: { elementId: routerId, rx: 1, ry: 0.3 },
+          endBinding: { elementId: primaryId, rx: 0, ry: 0.5 },
+          label: "Writes",
+          stroke: "cobalt",
+        },
+        {
+          id: createId("arrow"),
+          type: "arrow",
+          start: { x: ox + 168, y: oy + 128 },
+          end: { x: ox + 276, y: oy + 162 },
+          startBinding: { elementId: routerId, rx: 1, ry: 0.75 },
+          endBinding: { elementId: replicaId, rx: 0, ry: 0.5 },
+          label: "Reads",
+          stroke: "emerald",
+        },
+        {
+          id: createId("arrow"),
+          type: "arrow",
+          start: { x: ox + 357, y: oy + 94 },
+          end: { x: ox + 357, y: oy + 128 },
+          startBinding: { elementId: primaryId, rx: 0.5, ry: 1 },
+          endBinding: { elementId: replicaId, rx: 0.5, ry: 0 },
+          label: "WAL sync",
+          stroke: "amber",
+          dashed: true,
+        },
+      ];
+    },
+  },
+];
+
 export function buildStencilElement(
   stencil: ArchitectureStencil,
   centerX: number,
@@ -213,13 +631,16 @@ interface ArchitectureStencilsDialogProps {
   open: boolean;
   onClose: () => void;
   onInsertStencil: (stencil: ArchitectureStencil) => void;
+  onInsertPattern: (pattern: ArchitecturePattern) => void;
 }
 
 export function ArchitectureStencilsDialog({
   open,
   onClose,
   onInsertStencil,
+  onInsertPattern,
 }: ArchitectureStencilsDialogProps) {
+  const [tab, setTab] = useState<"blocks" | "patterns">("blocks");
   const [query, setQuery] = useState("");
 
   useEffect(() => {
@@ -234,7 +655,7 @@ export function ArchitectureStencilsDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  const filtered = useMemo(() => {
+  const filteredStencils = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return STENCILS;
     return STENCILS.filter(
@@ -245,6 +666,17 @@ export function ArchitectureStencilsDialog({
     );
   }, [query]);
 
+  const filteredPatterns = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return PATTERNS;
+    return PATTERNS.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q)
+    );
+  }, [query]);
+
   if (!open) return null;
 
   return (
@@ -252,19 +684,19 @@ export function ArchitectureStencilsDialog({
       className="fixed inset-0 z-50 flex items-center justify-center bg-ink/35 p-4 backdrop-blur-[1px]"
       role="dialog"
       aria-modal="true"
-      aria-label="Insert architecture component"
+      aria-label="Insert architecture block or pattern"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[82vh] w-full max-w-lg flex-col overflow-hidden rounded-md border border-rule-strong bg-sheet shadow-2xl">
+      <div className="flex max-h-[82vh] w-full max-w-xl flex-col overflow-hidden rounded-md border border-rule-strong bg-sheet shadow-2xl">
         <div className="flex items-center justify-between border-b border-rule px-4 py-3">
           <div>
             <h2 className="font-display text-base font-semibold text-ink">
-              Architecture blocks
+              Architecture library
             </h2>
             <p className="text-[11px] text-ink-soft">
-              Click any block to drop an editable component onto the board.
+              Insert a single component or a reusable multi-node pattern.
             </p>
           </div>
           <button
@@ -276,40 +708,116 @@ export function ArchitectureStencilsDialog({
           </button>
         </div>
 
-        <div className="border-b border-rule px-4 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule px-4 py-2">
+          <div className="flex items-center gap-1" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "blocks"}
+              onClick={() => setTab("blocks")}
+              className={`cursor-pointer rounded-sm px-2.5 py-1 font-mono text-[11px] font-medium transition-colors ${
+                tab === "blocks"
+                  ? "bg-cobalt text-white"
+                  : "border border-rule bg-paper text-ink-muted hover:text-ink"
+              }`}
+            >
+              Blocks ({STENCILS.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "patterns"}
+              onClick={() => setTab("patterns")}
+              className={`cursor-pointer rounded-sm px-2.5 py-1 font-mono text-[11px] font-medium transition-colors ${
+                tab === "patterns"
+                  ? "bg-cobalt text-white"
+                  : "border border-rule bg-paper text-ink-muted hover:text-ink"
+              }`}
+            >
+              Patterns ({PATTERNS.length})
+            </button>
+          </div>
+
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter components (e.g. Redis, Queue, DB)..."
+            placeholder={
+              tab === "blocks"
+                ? "Filter blocks (Redis, Queue, DB)…"
+                : "Filter patterns (Outbox, DLQ, Cache)…"
+            }
             autoFocus
-            className="h-8 w-full rounded-sm border border-rule-strong bg-paper px-2.5 text-xs text-ink placeholder:text-ink-soft focus:border-cobalt focus:outline-none"
+            className="h-8 min-w-[180px] flex-1 rounded-sm border border-rule-strong bg-paper px-2.5 text-xs text-ink placeholder:text-ink-soft focus:border-cobalt focus:outline-none"
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-2 overflow-y-auto p-4 sm:grid-cols-3">
-          {filtered.map((stencil) => (
-            <button
-              key={stencil.id}
-              type="button"
-              onClick={() => {
-                onInsertStencil(stencil);
-                onClose();
-              }}
-              className="flex cursor-pointer flex-col items-start gap-1 rounded-sm border border-rule bg-paper/75 p-2.5 text-left transition-colors hover:border-cobalt hover:bg-cobalt-soft/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
-            >
-              <span className="font-mono text-[9.5px] uppercase tracking-wider text-ink-soft">
-                {stencil.category}
-              </span>
-              <span className="text-xs font-medium text-ink">{stencil.name}</span>
-            </button>
-          ))}
-          {filtered.length === 0 && (
-            <div className="col-span-full py-6 text-center text-xs text-ink-soft">
-              No matching components.
-            </div>
-          )}
-        </div>
+        {tab === "blocks" ? (
+          <div className="grid grid-cols-2 gap-2 overflow-y-auto p-4 sm:grid-cols-3">
+            {filteredStencils.map((stencil) => (
+              <button
+                key={stencil.id}
+                type="button"
+                onClick={() => {
+                  onInsertStencil(stencil);
+                  onClose();
+                }}
+                className="flex cursor-pointer flex-col items-start gap-1 rounded-sm border border-rule bg-paper/75 p-2.5 text-left transition-colors hover:border-cobalt hover:bg-cobalt-soft/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+              >
+                <span className="font-mono text-[9.5px] uppercase tracking-wider text-ink-soft">
+                  {stencil.category}
+                </span>
+                <span className="text-xs font-medium text-ink">
+                  {stencil.name}
+                </span>
+              </button>
+            ))}
+            {filteredStencils.length === 0 && (
+              <div className="col-span-full py-6 text-center text-xs text-ink-soft">
+                No matching blocks.
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-2.5 overflow-y-auto p-4 sm:grid-cols-2">
+            {filteredPatterns.map((pattern) => (
+              <button
+                key={pattern.id}
+                type="button"
+                onClick={() => {
+                  onInsertPattern(pattern);
+                  onClose();
+                }}
+                className="flex cursor-pointer flex-col items-start justify-between gap-2 rounded-md border border-rule bg-paper/75 p-3 text-left transition-colors hover:border-cobalt hover:bg-cobalt-soft/35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+              >
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[9.5px] font-semibold uppercase tracking-wider text-cobalt">
+                      {pattern.category}
+                    </span>
+                    <span className="font-mono text-[9.5px] text-ink-soft">
+                      · {pattern.nodeCount} nodes
+                    </span>
+                  </div>
+                  <div className="mt-1 font-display text-sm font-semibold text-ink">
+                    {pattern.name}
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                    {pattern.description}
+                  </p>
+                </div>
+                <span className="font-mono text-[10px] font-medium text-cobalt">
+                  Insert pattern →
+                </span>
+              </button>
+            ))}
+            {filteredPatterns.length === 0 && (
+              <div className="col-span-full py-6 text-center text-xs text-ink-soft">
+                No matching patterns.
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
