@@ -403,6 +403,8 @@ export function WhiteboardEditor({
   const lastSavedSignatureRef = useRef<string>("");
   const boardTitleRef = useRef<string>(boardTitle);
   const isSavingCloudRef = useRef<boolean>(false);
+  const cloudSaveQueuedRef = useRef<boolean>(false);
+  const flushCloudSaveRef = useRef<(() => Promise<boolean>) | null>(null);
   const [tool, setTool] = useState<WhiteboardTool>("select");
   const [activeColor, setActiveColor] = useState<ElementStrokeColor>("ink");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -829,15 +831,19 @@ export function WhiteboardEditor({
     const currentBoard = boardRef.current;
     const sig = makeSignature(currentTitle, currentBoard);
 
-    if (sig === lastSavedSignatureRef.current && cloudSaveStatus === "saved") {
+    if (isSavingCloudRef.current) {
+      cloudSaveQueuedRef.current = true;
+      return false;
+    }
+    if (sig === lastSavedSignatureRef.current) {
       clearPendingCloudEdit(boardId);
+      setCloudSaveStatus("saved");
       return true;
     }
-
-    if (isSavingCloudRef.current) return false;
     isSavingCloudRef.current = true;
     setCloudSaveStatus("saving");
     setCloudSaveError(null);
+    let saveSucceeded = false;
 
     writePendingCloudEdit({
       boardId,
@@ -869,6 +875,7 @@ export function WhiteboardEditor({
           serverRevision: data.serverRevision ?? cloudRevisionRef.current + 1,
           serverUpdatedAt: data.serverUpdatedAt ?? new Date().toISOString(),
         });
+        cloudSaveQueuedRef.current = false;
         setCloudSaveStatus("conflict");
         return false;
       }
@@ -890,11 +897,14 @@ export function WhiteboardEditor({
       setPublicSlug(updated.publicSlug);
       setPublishedRevision(updated.publishedRevision);
       lastSavedSignatureRef.current = sig;
+      saveSucceeded = true;
 
       const latestSig = makeSignature(boardTitleRef.current, boardRef.current);
       if (latestSig === sig) {
         clearPendingCloudEdit(boardId);
         setCloudSaveStatus("saved");
+      } else {
+        cloudSaveQueuedRef.current = true;
       }
       return true;
     } catch {
@@ -903,6 +913,13 @@ export function WhiteboardEditor({
       return false;
     } finally {
       isSavingCloudRef.current = false;
+      const shouldFlushQueuedSave = saveSucceeded && cloudSaveQueuedRef.current;
+      cloudSaveQueuedRef.current = false;
+      if (shouldFlushQueuedSave) {
+        window.setTimeout(() => {
+          void flushCloudSaveRef.current?.();
+        }, 0);
+      }
     }
   }, [
     storageMode,
@@ -912,8 +929,11 @@ export function WhiteboardEditor({
     conflictInfo,
     boardId,
     makeSignature,
-    cloudSaveStatus,
   ]);
+
+  useEffect(() => {
+    flushCloudSaveRef.current = flushCloudSave;
+  }, [flushCloudSave]);
 
   useEffect(() => {
     if (!isHydrated || boardMissing || boardLoadError) return;

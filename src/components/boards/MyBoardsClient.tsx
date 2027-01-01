@@ -193,7 +193,27 @@ export function MyBoardsClient() {
       steps?: BoardListEntry["steps"];
     }) => {
       setBannerError(null);
-      if (authUser) {
+      let currentUser: CloudAuthUser | null = null;
+      try {
+        const authRes = await fetch("/api/auth/me", { cache: "no-store" });
+        if (!authRes.ok) {
+          throw new Error("Could not verify the current account session.");
+        }
+        const authData = (await authRes.json()) as {
+          user?: AccountProfile | null;
+        };
+        currentUser = authData.user
+          ? { id: authData.user.id, email: authData.user.email }
+          : null;
+        setAuthUser(currentUser);
+      } catch {
+        setBannerError(
+          "Could not verify your sign-in status. Nothing was created—please try again."
+        );
+        return;
+      }
+
+      if (currentUser) {
         try {
           const res = await fetch("/api/boards", {
             method: "POST",
@@ -220,7 +240,7 @@ export function MyBoardsClient() {
       const created = createBoard(payload);
       router.push(`/editor/${created.id}`);
     },
-    [authUser, router]
+    [router]
   );
 
   const handleNewBlankBoard = useCallback(() => {
