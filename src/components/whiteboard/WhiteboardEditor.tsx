@@ -3721,6 +3721,20 @@ export function WhiteboardEditor({
     );
   }
 
+  if (!isHydrated) {
+    return (
+      <div
+        className="flex min-h-dvh w-full items-center justify-center bg-paper px-5 text-ink"
+        role="status"
+        aria-live="polite"
+      >
+        <p className="font-mono text-xs tracking-[0.08em] text-ink-subtle uppercase">
+          Opening board…
+        </p>
+      </div>
+    );
+  }
+
   if (isPreviewing) {
     return (
       <BoardReader
