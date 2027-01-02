@@ -1,4 +1,4 @@
-import type { GuidedStep, WhiteboardElement } from "@/types/whiteboard";
+import type { CanvasBackground, GuidedStep, WhiteboardElement } from "@/types/whiteboard";
 
 const PENDING_PREFIX = "system-sketch:cloud-pending:v1:";
 
@@ -6,6 +6,7 @@ export interface PendingCloudEdit {
   boardId: string;
   baseRevision: number;
   title: string;
+  canvasBackground: CanvasBackground;
   elements: WhiteboardElement[];
   steps: GuidedStep[];
   savedAt: string;

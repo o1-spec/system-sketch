@@ -4,6 +4,7 @@ import { mapBoardRow, type BoardDbRow } from "@/lib/auth/mappers";
 import { getServerAuthSession, isAppAuthConfigured } from "@/lib/auth/session";
 import { getBoardAccess } from "@/lib/boards/access";
 import { getPool } from "@/lib/db";
+import { isCanvasBackground } from "@/lib/canvas-background";
 
 const NO_STORE = { "Cache-Control": "no-store, max-age=0" };
 const UUID_RE =
@@ -100,6 +101,7 @@ export async function PATCH(
   let body: {
     expectedRevision?: number;
     title?: string;
+    canvasBackground?: unknown;
     elements?: unknown[];
     steps?: unknown[];
   };
@@ -215,19 +217,26 @@ export async function PATCH(
     typeof body.title === "string" && body.title.trim()
       ? body.title.trim().slice(0, 140)
       : access.row.title || "Untitled Board";
+  const nextCanvasBackground = isCanvasBackground(body.canvasBackground)
+    ? body.canvasBackground
+    : isCanvasBackground(access.row.canvas_background)
+      ? access.row.canvas_background
+      : "paper";
 
   const { rows } = await pool.query<BoardDbRow>(
     `update public.boards
      set title = $1,
-         elements = $2::jsonb,
-         steps = $3::jsonb,
+         canvas_background = $2,
+         elements = $3::jsonb,
+         steps = $4::jsonb,
          revision = revision + 1,
          updated_at = now()
-     where id = $4
-       and revision = $5
+     where id = $5
+       and revision = $6
      returning *`,
     [
       nextTitle,
+      nextCanvasBackground,
       JSON.stringify(body.elements),
       JSON.stringify(body.steps),
       id,

@@ -44,12 +44,13 @@ export async function POST(request: NextRequest) {
       const inserted: BoardDbRow[] = [];
       for (const b of parsed.bundle.boards) {
         const { rows } = await client.query<BoardDbRow>(
-          `insert into public.boards (owner_id, title, elements, steps, source_local_id)
-           values ($1, $2, $3::jsonb, $4::jsonb, null)
+          `insert into public.boards (owner_id, title, canvas_background, elements, steps, source_local_id)
+           values ($1, $2, $3, $4::jsonb, $5::jsonb, null)
            returning *`,
           [
             session.user.id,
             `${b.title} (Restored)`.slice(0, 140),
+            b.canvasBackground ?? "paper",
             JSON.stringify(b.elements),
             JSON.stringify(b.steps),
           ]

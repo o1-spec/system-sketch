@@ -3,7 +3,7 @@ import {
   SNAPSHOT_VERSION,
   validateSnapshot,
 } from "@/lib/snapshot-codec";
-import type { GuidedStep, WhiteboardElement } from "@/types/whiteboard";
+import type { CanvasBackground, GuidedStep, WhiteboardElement } from "@/types/whiteboard";
 
 export const BACKUP_FORMAT = "system-sketch-backup" as const;
 export const BACKUP_VERSION = 1 as const;
@@ -12,6 +12,7 @@ const MAX_BACKUP_BYTES = 15 * 1024 * 1024;
 
 export interface BackupBoardEntry {
   title: string;
+  canvasBackground?: CanvasBackground;
   elements: WhiteboardElement[];
   steps: GuidedStep[];
 }
@@ -34,6 +35,7 @@ export function buildBackupBundle(boards: BackupBoardEntry[]): BoardBackupBundle
     exportedAt: new Date().toISOString(),
     boards: boards.map((b) => ({
       title: b.title.trim() || "Untitled Board",
+      canvasBackground: b.canvasBackground ?? "paper",
       elements: b.elements,
       steps: b.steps,
     })),
@@ -102,6 +104,7 @@ export function parseBackupBundle(rawText: string): BackupParseResult {
     const check = validateSnapshot({
       format: SNAPSHOT_FORMAT,
       version: SNAPSHOT_VERSION,
+      canvasBackground: b.canvasBackground,
       elements: b.elements,
       steps: b.steps,
     });
@@ -116,6 +119,7 @@ export function parseBackupBundle(rawText: string): BackupParseResult {
         typeof b.title === "string" && b.title.trim()
           ? b.title.trim().slice(0, 140)
           : `Restored Board ${i + 1}`,
+      canvasBackground: check.snapshot.canvasBackground ?? "paper",
       elements: check.snapshot.elements,
       steps: check.snapshot.steps,
     });

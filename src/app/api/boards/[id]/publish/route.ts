@@ -71,11 +71,12 @@ export async function POST(
 
       await client.query(
         `insert into public.published_boards (
-           slug, board_id, owner_id, title, elements, steps, published_revision, published_at, updated_at
+           slug, board_id, owner_id, title, canvas_background, elements, steps, published_revision, published_at, updated_at
          )
-         values ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9)
+         values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, $10)
          on conflict (board_id) do update
          set title = excluded.title,
+             canvas_background = excluded.canvas_background,
              elements = excluded.elements,
              steps = excluded.steps,
              published_revision = excluded.published_revision,
@@ -85,6 +86,7 @@ export async function POST(
           board.id,
           board.owner_id,
           board.title,
+          board.canvas_background ?? "paper",
           JSON.stringify(board.elements ?? []),
           JSON.stringify(board.steps ?? []),
           board.revision,

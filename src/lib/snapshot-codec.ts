@@ -4,6 +4,7 @@ import {
 } from "lz-string";
 import type {
   ArrowBinding,
+  CanvasBackground,
   ElementFillColor,
   ElementStrokeColor,
   ElementStrokeStyle,
@@ -29,6 +30,7 @@ const MAX_TOTAL_POINTS = 60_000;
 export interface PortableBoardSnapshot {
   format: typeof SNAPSHOT_FORMAT;
   version: typeof SNAPSHOT_VERSION;
+  canvasBackground?: CanvasBackground;
   elements: WhiteboardElement[];
   steps: GuidedStep[];
   exportedAt?: string;
@@ -109,11 +111,13 @@ function compactStep(step: GuidedStep): GuidedStep {
 export function buildPortableSnapshot(
   elements: WhiteboardElement[],
   steps: GuidedStep[],
-  includeTimestamp = false
+  includeTimestamp = false,
+  canvasBackground: CanvasBackground = "paper"
 ): PortableBoardSnapshot {
   const snapshot: PortableBoardSnapshot = {
     format: SNAPSHOT_FORMAT,
     version: SNAPSHOT_VERSION,
+    canvasBackground,
     elements: elements.map(compactElement),
     steps: steps.map(compactStep),
   };
@@ -125,9 +129,10 @@ export function buildPortableSnapshot(
 
 export function encodeSnapshotToFragment(
   elements: WhiteboardElement[],
-  steps: GuidedStep[]
+  steps: GuidedStep[],
+  canvasBackground: CanvasBackground = "paper"
 ): ShareLinkResult {
-  const snapshot = buildPortableSnapshot(elements, steps, false);
+  const snapshot = buildPortableSnapshot(elements, steps, false, canvasBackground);
   const json = JSON.stringify(snapshot);
   const compressed = compressToEncodedURIComponent(json);
   const fragment = `#${HASH_PARAM_PREFIX}${ENCODED_VERSION_PREFIX}${compressed}`;
@@ -141,6 +146,11 @@ export function encodeSnapshotToFragment(
 
 function isFiniteNum(v: unknown): v is number {
   return typeof v === "number" && Number.isFinite(v);
+}
+
+function isCanvasBackground(v: unknown): v is CanvasBackground {
+  return v === "paper" || v === "white" || v === "mist" ||
+    v === "blueprint" || v === "sand" || v === "rose";
 }
 
 function isValidStroke(v: unknown): v is ElementStrokeColor {
@@ -566,6 +576,9 @@ export function validateSnapshot(raw: unknown): SnapshotDecodeResult {
     snapshot: {
       format: SNAPSHOT_FORMAT,
       version: SNAPSHOT_VERSION,
+      canvasBackground: isCanvasBackground(obj.canvasBackground)
+        ? obj.canvasBackground
+        : "paper",
       elements: validatedElements,
       steps: validatedSteps,
       exportedAt:
@@ -658,9 +671,10 @@ export function decodeSnapshotFromHash(hash: string): SnapshotDecodeResult {
 
 export function serializeSnapshotFile(
   elements: WhiteboardElement[],
-  steps: GuidedStep[]
+  steps: GuidedStep[],
+  canvasBackground: CanvasBackground = "paper"
 ): string {
-  const snapshot = buildPortableSnapshot(elements, steps, true);
+  const snapshot = buildPortableSnapshot(elements, steps, true, canvasBackground);
   return JSON.stringify(snapshot, null, 2);
 }
 
@@ -695,9 +709,10 @@ export function parseSnapshotFile(rawText: string): SnapshotDecodeResult {
 export function downloadBoardFile(
   elements: WhiteboardElement[],
   steps: GuidedStep[],
-  filename = "system-sketch-board.systemsketch"
+  filename = "system-sketch-board.systemsketch",
+  canvasBackground: CanvasBackground = "paper"
 ): void {
-  const json = serializeSnapshotFile(elements, steps);
+  const json = serializeSnapshotFile(elements, steps, canvasBackground);
   const blob = new Blob([json], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

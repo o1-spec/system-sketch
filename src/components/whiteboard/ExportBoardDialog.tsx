@@ -9,7 +9,8 @@ import {
   downloadBoardPng,
   downloadBoardSvg,
 } from "@/lib/whiteboard-export";
-import type { GuidedStep, WhiteboardElement } from "@/types/whiteboard";
+import type { CanvasBackground, GuidedStep, WhiteboardElement } from "@/types/whiteboard";
+import { getCanvasBackgroundColor } from "@/lib/canvas-background";
 
 interface ExportBoardDialogProps {
   open: boolean;
@@ -17,6 +18,7 @@ interface ExportBoardDialogProps {
   title: string;
   elements: WhiteboardElement[];
   steps: GuidedStep[];
+  canvasBackground: CanvasBackground;
   darkMode: boolean;
   onToast: (message: string) => void;
 }
@@ -27,6 +29,7 @@ export function ExportBoardDialog({
   title,
   elements,
   steps,
+  canvasBackground,
   darkMode,
   onToast,
 }: ExportBoardDialogProps) {
@@ -60,41 +63,64 @@ export function ExportBoardDialog({
 
   const handlePdf = async () => {
     setBusy("pdf");
-    const ok = await downloadBoardPdf(elements, title, useDarkBg);
+    const ok = await downloadBoardPdf(
+      elements,
+      title,
+      useDarkBg,
+      getCanvasBackgroundColor(canvasBackground, useDarkBg)
+    );
     setBusy(null);
     onToast(ok ? "Exported PDF" : "PDF export failed");
     if (ok) onClose();
   };
 
   const handleFile = () => {
-    downloadBoardFile(title, elements, steps);
+    downloadBoardFile(title, elements, steps, canvasBackground);
     onToast("Exported .systemsketch file");
     onClose();
   };
 
   const handleArchive = () => {
-    downloadBoardArchive(title, elements, steps, useDarkBg);
+    downloadBoardArchive(title, elements, steps, useDarkBg, canvasBackground);
     onToast("Exported board archive (.json)");
     onClose();
   };
 
   const handlePng = async () => {
     setBusy("png");
-    const ok = await downloadBoardPng(elements, title, useDarkBg, 2, transparentBg);
+    const ok = await downloadBoardPng(
+      elements,
+      title,
+      useDarkBg,
+      2,
+      transparentBg,
+      getCanvasBackgroundColor(canvasBackground, useDarkBg)
+    );
     setBusy(null);
     onToast(ok ? "Exported PNG (2×)" : "PNG export failed");
     if (ok) onClose();
   };
 
   const handleSvg = () => {
-    downloadBoardSvg(elements, title, useDarkBg, transparentBg);
+    downloadBoardSvg(
+      elements,
+      title,
+      useDarkBg,
+      transparentBg,
+      getCanvasBackgroundColor(canvasBackground, useDarkBg)
+    );
     onToast("Exported SVG");
     onClose();
   };
 
   const handleCopyPng = async () => {
     setBusy("copy");
-    const ok = await copyBoardPngToClipboard(elements, useDarkBg, transparentBg);
+    const ok = await copyBoardPngToClipboard(
+      elements,
+      useDarkBg,
+      transparentBg,
+      getCanvasBackgroundColor(canvasBackground, useDarkBg)
+    );
     setBusy(null);
     onToast(
       ok

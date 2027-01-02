@@ -65,12 +65,13 @@ export async function POST(
 
   const copyTitle = `${source.title} (Copy)`.slice(0, 140);
   const { rows: copyRows } = await pool.query<BoardDbRow>(
-    `insert into public.boards (owner_id, title, elements, steps, source_local_id)
-     values ($1, $2, $3::jsonb, $4::jsonb, null)
+    `insert into public.boards (owner_id, title, canvas_background, elements, steps, source_local_id)
+     values ($1, $2, $3, $4::jsonb, $5::jsonb, null)
      returning *`,
     [
       session.user.id,
       copyTitle,
+      source.canvas_background ?? "paper",
       JSON.stringify(source.elements ?? []),
       JSON.stringify(source.steps ?? []),
     ]

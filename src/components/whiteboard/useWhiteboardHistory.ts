@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import type { GuidedStep, WhiteboardElement } from "@/types/whiteboard";
+import type { CanvasBackground, GuidedStep, WhiteboardElement } from "@/types/whiteboard";
 
 const MAX_HISTORY = 80;
 
 export interface BoardState {
+  canvasBackground: CanvasBackground;
   elements: WhiteboardElement[];
   steps: GuidedStep[];
 }
@@ -18,6 +19,7 @@ interface HistoryStack {
 
 function cloneBoardState(state: BoardState): BoardState {
   return {
+    canvasBackground: state.canvasBackground,
     elements: state.elements.map((el) => {
       if (el.type === "freehand") {
         return { ...el, points: el.points.map((p) => ({ ...p })) };

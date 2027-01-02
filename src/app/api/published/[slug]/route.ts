@@ -37,7 +37,7 @@ export async function GET(
   }
 
   const { rows } = await pool.query<PublishedBoardDbRow>(
-    `select slug, title, elements, steps, published_revision, published_at, updated_at
+    `select slug, title, canvas_background, elements, steps, published_revision, published_at, updated_at
      from public.published_boards
      where slug = $1
      limit 1`,

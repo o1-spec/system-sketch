@@ -9,6 +9,7 @@ import {
   resolveArrowEndpoints,
 } from "@/lib/whiteboard-geometry";
 import type {
+  CanvasBackground,
   ElementFillColor,
   ElementStrokeColor,
   ElementStrokeStyle,
@@ -81,7 +82,7 @@ function resolveDashArray(
 
 export function exportBoardToSvgString(
   elements: WhiteboardElement[],
-  options: { darkMode?: boolean; padding?: number; transparent?: boolean } = {}
+  options: { darkMode?: boolean; padding?: number; transparent?: boolean; backgroundColor?: string } = {}
 ): { svg: string; width: number; height: number } {
   const darkMode = Boolean(options.darkMode);
   const transparent = Boolean(options.transparent);
@@ -96,7 +97,7 @@ export function exportBoardToSvgString(
   const vy = Math.floor(bounds.y - pad);
   const width = Math.ceil(bounds.width + pad * 2);
   const height = Math.ceil(bounds.height + pad * 2);
-  const bg = darkMode ? "#141413" : "#F7F4EE";
+  const bg = options.backgroundColor ?? (darkMode ? "#141413" : "#F7F4EE");
   const labelBg = darkMode ? "#1E1D1A" : "#FCFBF8";
   const strokeColors: ElementStrokeColor[] = [
     "ink",
@@ -262,9 +263,10 @@ export function downloadBoardSvg(
   elements: WhiteboardElement[],
   title: string,
   darkMode = false,
-  transparent = false
+  transparent = false,
+  backgroundColor?: string
 ): void {
-  const { svg } = exportBoardToSvgString(elements, { darkMode, transparent });
+  const { svg } = exportBoardToSvgString(elements, { darkMode, transparent, backgroundColor });
   const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -276,13 +278,14 @@ export function downloadBoardSvg(
 
 function renderElementsToCanvas(
   elements: WhiteboardElement[],
-  options: { darkMode?: boolean; transparent?: boolean; scale?: number } = {}
+  options: { darkMode?: boolean; transparent?: boolean; scale?: number; backgroundColor?: string } = {}
 ): Promise<{ canvas: HTMLCanvasElement; width: number; height: number } | null> {
   const scale = options.scale ?? 2;
   return new Promise((resolve) => {
     const { svg, width, height } = exportBoardToSvgString(elements, {
       darkMode: options.darkMode,
       transparent: options.transparent,
+      backgroundColor: options.backgroundColor,
     });
     const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -320,12 +323,14 @@ export async function downloadBoardPng(
   title: string,
   darkMode = false,
   scale = 2,
-  transparent = false
+  transparent = false,
+  backgroundColor?: string
 ): Promise<boolean> {
   const rendered = await renderElementsToCanvas(elements, {
     darkMode,
     transparent,
     scale,
+    backgroundColor,
   });
   if (!rendered) return false;
   return new Promise((resolve) => {
@@ -348,7 +353,8 @@ export async function downloadBoardPng(
 export async function copyBoardPngToClipboard(
   elements: WhiteboardElement[],
   darkMode = false,
-  transparent = false
+  transparent = false,
+  backgroundColor?: string
 ): Promise<boolean> {
   if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
     return false;
@@ -357,6 +363,7 @@ export async function copyBoardPngToClipboard(
     darkMode,
     transparent,
     scale: 2,
+    backgroundColor,
   });
   if (!rendered) return false;
   const blob = await new Promise<Blob | null>((resolve) =>
@@ -449,12 +456,14 @@ function buildSingleImagePdf(
 export async function downloadBoardPdf(
   elements: WhiteboardElement[],
   title: string,
-  darkMode = false
+  darkMode = false,
+  backgroundColor?: string
 ): Promise<boolean> {
   const rendered = await renderElementsToCanvas(elements, {
     darkMode,
     transparent: false,
     scale: 2,
+    backgroundColor,
   });
   if (!rendered) return false;
 
@@ -496,13 +505,15 @@ export async function downloadBoardPdf(
 export function downloadBoardFile(
   title: string,
   elements: WhiteboardElement[],
-  steps: GuidedStep[]
+  steps: GuidedStep[],
+  canvasBackground: CanvasBackground = "paper"
 ): void {
   const payload = {
     format: "system-sketch",
     version: 1,
     title,
     exportedAt: new Date().toISOString(),
+    canvasBackground,
     elements,
     steps,
   };
@@ -521,7 +532,8 @@ export function downloadBoardArchive(
   title: string,
   elements: WhiteboardElement[],
   steps: GuidedStep[],
-  darkMode = false
+  darkMode = false,
+  canvasBackground: CanvasBackground = "paper"
 ): void {
   const { svg } = exportBoardToSvgString(elements, { darkMode });
   const mermaid = exportBoardToMermaid(elements);
@@ -531,6 +543,7 @@ export function downloadBoardArchive(
     title,
     exportedAt: new Date().toISOString(),
     board: {
+      canvasBackground,
       elements,
       steps,
     },

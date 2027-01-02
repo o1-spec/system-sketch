@@ -1,10 +1,12 @@
 import type { CloudBoardRecord, PublishedBoardSnapshot } from "@/types/cloud";
 import type { GuidedStep, WhiteboardElement } from "@/types/whiteboard";
+import { isCanvasBackground } from "@/lib/canvas-background";
 
 export interface BoardDbRow {
   id: string;
   owner_id: string;
   title: string;
+  canvas_background?: unknown;
   elements: unknown;
   steps: unknown;
   revision: number;
@@ -19,6 +21,7 @@ export interface BoardDbRow {
 export interface PublishedBoardDbRow {
   slug: string;
   title: string;
+  canvas_background?: unknown;
   elements: unknown;
   steps: unknown;
   published_revision: number;
@@ -35,6 +38,9 @@ export function mapBoardRow(row: BoardDbRow): CloudBoardRecord {
     id: row.id,
     ownerId: row.owner_id,
     title: row.title || "Untitled Board",
+    canvasBackground: isCanvasBackground(row.canvas_background)
+      ? row.canvas_background
+      : "paper",
     elements: Array.isArray(row.elements)
       ? (row.elements as WhiteboardElement[])
       : [],
@@ -56,6 +62,9 @@ export function mapPublishedRow(row: PublishedBoardDbRow): PublishedBoardSnapsho
   return {
     slug: row.slug,
     title: row.title || "Untitled Board",
+    canvasBackground: isCanvasBackground(row.canvas_background)
+      ? row.canvas_background
+      : "paper",
     elements: Array.isArray(row.elements)
       ? (row.elements as WhiteboardElement[])
       : [],

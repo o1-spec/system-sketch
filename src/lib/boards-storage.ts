@@ -1,6 +1,7 @@
 import { createId } from "@/lib/whiteboard-geometry";
 import type { PortableBoardSnapshot } from "@/lib/snapshot-codec";
-import type { GuidedStep, WhiteboardElement } from "@/types/whiteboard";
+import type { CanvasBackground, GuidedStep, WhiteboardElement } from "@/types/whiteboard";
+import { isCanvasBackground } from "@/lib/canvas-background";
 
 const LEGACY_SINGLE_BOARD_KEY = "system-sketch:whiteboard:v1";
 const BOARDS_INDEX_KEY = "system-sketch:boards:index:v1";
@@ -20,6 +21,7 @@ export interface StoredBoardRecord {
   version: 1;
   id: string;
   title: string;
+  canvasBackground?: CanvasBackground;
   elements: WhiteboardElement[];
   steps: GuidedStep[];
   createdAt: string;
@@ -27,6 +29,7 @@ export interface StoredBoardRecord {
 }
 
 export interface BoardListEntry extends BoardMeta {
+  canvasBackground: CanvasBackground;
   elements: WhiteboardElement[];
   steps: GuidedStep[];
 }
@@ -108,6 +111,9 @@ export function getBoard(id: string): StoredBoardRecord | null {
           typeof parsed.title === "string" && parsed.title.trim()
             ? parsed.title
             : "Untitled Board",
+        canvasBackground: isCanvasBackground(parsed.canvasBackground)
+          ? parsed.canvasBackground
+          : "paper",
         elements: parsed.elements,
         steps: parsed.steps,
         createdAt:
@@ -133,6 +139,9 @@ export function saveBoard(record: StoredBoardRecord): void {
     ...record,
     version: 1,
     title: record.title.trim() || "Untitled Board",
+    canvasBackground: isCanvasBackground(record.canvasBackground)
+      ? record.canvasBackground
+      : "paper",
     updatedAt: now,
   };
 
@@ -226,6 +235,7 @@ export function listBoards(): BoardListEntry[] {
     entries.push({
       ...meta,
       title: full.title,
+      canvasBackground: full.canvasBackground ?? "paper",
       updatedAt: full.updatedAt,
       createdAt: full.createdAt,
       elementCount: full.elements.length,
@@ -246,12 +256,14 @@ export function createBoard(options: {
   title?: string;
   elements?: WhiteboardElement[];
   steps?: GuidedStep[];
+  canvasBackground?: CanvasBackground;
 }): StoredBoardRecord {
   const now = new Date().toISOString();
   const record: StoredBoardRecord = {
     version: 1,
     id: createId("board"),
     title: options.title?.trim() || "Untitled Board",
+    canvasBackground: options.canvasBackground ?? "paper",
     elements: deepCloneElements(options.elements ?? []),
     steps: deepCloneSteps(options.steps ?? []),
     createdAt: now,
@@ -267,6 +279,7 @@ export function importBoardFromSnapshot(
 ): StoredBoardRecord {
   return createBoard({
     title: title.trim() || "Imported Board",
+    canvasBackground: snapshot.canvasBackground ?? "paper",
     elements: snapshot.elements,
     steps: snapshot.steps,
   });
@@ -289,6 +302,7 @@ export function duplicateBoard(id: string): StoredBoardRecord | null {
   if (!existing) return null;
   return createBoard({
     title: `${existing.title} (Copy)`,
+    canvasBackground: existing.canvasBackground ?? "paper",
     elements: existing.elements,
     steps: existing.steps,
   });

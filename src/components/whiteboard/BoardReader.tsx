@@ -21,12 +21,14 @@ import {
   WALKTHROUGH_FAILURE_SCENARIOS,
 } from "@/lib/walkthrough-failure-scenarios";
 import type {
+  CanvasBackground,
   Camera,
   GuidedStep,
   Point,
   Rect,
   WhiteboardElement,
 } from "@/types/whiteboard";
+import { getCanvasBackgroundColor } from "@/lib/canvas-background";
 import {
   WhiteboardDefs,
   WhiteboardElementsLayer,
@@ -36,6 +38,7 @@ import {
 interface BoardReaderProps {
   elements: WhiteboardElement[];
   steps: GuidedStep[];
+  canvasBackground?: CanvasBackground;
   mode: "view" | "preview";
   initialWalkthroughActive?: boolean;
   initialStepIndex?: number;
@@ -51,6 +54,7 @@ interface BoardReaderProps {
 export function BoardReader({
   elements,
   steps,
+  canvasBackground = "paper",
   mode,
   initialWalkthroughActive = false,
   initialStepIndex = 0,
@@ -601,7 +605,7 @@ export function BoardReader({
             y="0"
             width={viewport.width}
             height={viewport.height}
-            fill="#FCFBF8"
+            fill={getCanvasBackgroundColor(canvasBackground, false)}
           />
           <rect
             x="0"

@@ -3,6 +3,7 @@ import { isSameOriginRequest } from "@/lib/auth/csrf";
 import { mapBoardRow, type BoardDbRow } from "@/lib/auth/mappers";
 import { getServerAuthSession, isAppAuthConfigured } from "@/lib/auth/session";
 import { getPool } from "@/lib/db";
+import { isCanvasBackground } from "@/lib/canvas-background";
 
 const NO_STORE = { "Cache-Control": "no-store, max-age=0" };
 
@@ -86,6 +87,7 @@ export async function POST(request: NextRequest) {
     title?: string;
     elements?: unknown[];
     steps?: unknown[];
+    canvasBackground?: unknown;
     sourceLocalId?: string | null;
   };
   try {
@@ -103,6 +105,9 @@ export async function POST(request: NextRequest) {
       : "Untitled Board";
   const elements = Array.isArray(body.elements) ? body.elements : [];
   const steps = Array.isArray(body.steps) ? body.steps : [];
+  const canvasBackground = isCanvasBackground(body.canvasBackground)
+    ? body.canvasBackground
+    : "paper";
   const sourceLocalId =
     typeof body.sourceLocalId === "string" && body.sourceLocalId.trim()
       ? body.sourceLocalId.trim()
@@ -133,12 +138,13 @@ export async function POST(request: NextRequest) {
 
   try {
     const { rows } = await pool.query<BoardDbRow>(
-      `insert into public.boards (owner_id, title, elements, steps, source_local_id)
-       values ($1, $2, $3::jsonb, $4::jsonb, $5)
+      `insert into public.boards (owner_id, title, canvas_background, elements, steps, source_local_id)
+       values ($1, $2, $3, $4::jsonb, $5::jsonb, $6)
        returning *`,
       [
         session.user.id,
         title,
+        canvasBackground,
         JSON.stringify(elements),
         JSON.stringify(steps),
         sourceLocalId,

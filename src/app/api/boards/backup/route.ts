@@ -41,6 +41,7 @@ export async function GET() {
   const bundle = buildBackupBundle(
     boards.map((b) => ({
       title: b.title,
+      canvasBackground: b.canvasBackground,
       elements: b.elements,
       steps: b.steps,
     }))

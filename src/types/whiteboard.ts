@@ -33,6 +33,8 @@ export type ElementStrokeStyle = "solid" | "dashed" | "dotted";
 
 export type ArrowRouting = "straight" | "elbow" | "curved";
 
+export type CanvasBackground = "paper" | "white" | "mist" | "blueprint" | "sand" | "rose";
+
 export interface Point {
   x: number;
   y: number;
@@ -177,6 +179,7 @@ export interface GuidedStep {
 
 export interface WhiteboardDocument {
   version: 1;
+  canvasBackground?: CanvasBackground;
   elements: WhiteboardElement[];
   steps: GuidedStep[];
   updatedAt: string;

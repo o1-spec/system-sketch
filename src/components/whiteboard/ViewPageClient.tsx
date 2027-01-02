@@ -162,6 +162,7 @@ export function ViewPageClient() {
           key={`${state.sourceLabel}-${state.snapshot.elements.length}-${state.snapshot.steps.length}-${state.autoStartWalkthrough}-${state.initialStepIndex}`}
           elements={state.snapshot.elements}
           steps={state.snapshot.steps}
+          canvasBackground={state.snapshot.canvasBackground}
           mode="view"
           syncStepUrl
           initialWalkthroughActive={state.autoStartWalkthrough}

@@ -79,7 +79,7 @@ export default function RootLayout({
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `try{if(localStorage.getItem("ss_wb_dark_v1")==="1"){document.documentElement.dataset.theme="dark";}}catch(e){}`,
+            __html: `try{var p=localStorage.getItem("ss_wb_dark_v1")||"system";var d=p==="dark"||p==="1"||(p==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light";document.documentElement.dataset.themePreference=p;}catch(e){}`,
           }}
         />
       </head>

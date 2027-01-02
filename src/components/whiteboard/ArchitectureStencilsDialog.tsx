@@ -8,6 +8,12 @@ import type {
   ElementStrokeStyle,
   WhiteboardElement,
 } from "@/types/whiteboard";
+import {
+  createPersonalStencil,
+  readPersonalStencils,
+  writePersonalStencils,
+  type PersonalStencil,
+} from "@/lib/personal-stencil-library";
 
 export interface ArchitectureStencil {
   id: string;
@@ -629,19 +635,54 @@ export function buildStencilElement(
 
 interface ArchitectureStencilsDialogProps {
   open: boolean;
+  pinned: boolean;
   onClose: () => void;
+  onPinnedChange: (pinned: boolean) => void;
   onInsertStencil: (stencil: ArchitectureStencil) => void;
   onInsertPattern: (pattern: ArchitecturePattern) => void;
+  onInsertPersonalStencil: (stencil: PersonalStencil) => void;
+  selectedElements: WhiteboardElement[];
 }
 
 export function ArchitectureStencilsDialog({
   open,
+  pinned,
   onClose,
+  onPinnedChange,
   onInsertStencil,
   onInsertPattern,
+  onInsertPersonalStencil,
+  selectedElements,
 }: ArchitectureStencilsDialogProps) {
-  const [tab, setTab] = useState<"blocks" | "patterns">("blocks");
+  const [tab, setTab] = useState<"blocks" | "patterns" | "personal">("blocks");
   const [query, setQuery] = useState("");
+  const [personalStencils, setPersonalStencils] = useState<PersonalStencil[]>([]);
+  const [personalName, setPersonalName] = useState("");
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  useEffect(() => {
+    // Personal library data is browser-local and only exists after hydration.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (open) setPersonalStencils(readPersonalStencils());
+  }, [open]);
+
+  const handleSaveSelection = () => {
+    const stencil = createPersonalStencil(personalName, selectedElements);
+    if (!stencil) return;
+    const next = [stencil, ...personalStencils].slice(0, 100);
+    if (!writePersonalStencils(next)) {
+      setSaveError("Could not save this block in browser storage.");
+      return;
+    }
+    setPersonalStencils(next);
+    setPersonalName("");
+    setSaveError(null);
+  };
+
+  const handleRemovePersonalStencil = (id: string) => {
+    const next = personalStencils.filter((stencil) => stencil.id !== id);
+    if (writePersonalStencils(next)) setPersonalStencils(next);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -681,15 +722,19 @@ export function ArchitectureStencilsDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/35 p-4 backdrop-blur-[1px]"
+      className={pinned
+        ? "fixed inset-0 z-50 flex items-center justify-center bg-ink/35 p-4 backdrop-blur-[1px] md:pointer-events-none md:relative md:inset-auto md:h-full md:w-[320px] md:shrink-0 md:items-stretch md:justify-start md:bg-transparent md:p-0 md:backdrop-blur-none"
+        : "fixed inset-0 z-50 flex items-center justify-center bg-ink/35 p-4 backdrop-blur-[1px]"}
       role="dialog"
-      aria-modal="true"
+      aria-modal={pinned ? undefined : true}
       aria-label="Insert architecture block or pattern"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[82vh] w-full max-w-xl flex-col overflow-hidden rounded-md border border-rule-strong bg-sheet shadow-2xl">
+      <div className={pinned
+        ? "pointer-events-auto flex max-h-[82vh] w-full max-w-xl flex-col overflow-hidden rounded-md border border-rule-strong bg-sheet shadow-2xl md:mt-0 md:h-full md:max-h-none md:w-full md:max-w-none md:rounded-none md:border-y-0 md:border-r-0"
+        : "flex max-h-[82vh] w-full max-w-xl flex-col overflow-hidden rounded-md border border-rule-strong bg-sheet shadow-2xl"}>
         <div className="flex items-center justify-between border-b border-rule px-4 py-3">
           <div>
             <h2 className="font-display text-base font-semibold text-ink">
@@ -699,6 +744,15 @@ export function ArchitectureStencilsDialog({
               Insert a single component or a reusable multi-node pattern.
             </p>
           </div>
+          <button
+            type="button"
+            onClick={() => onPinnedChange(!pinned)}
+            aria-pressed={pinned}
+            title={pinned ? "Unpin library panel" : "Pin library panel"}
+            className="hidden h-7 cursor-pointer items-center rounded-sm border border-rule bg-paper px-2 text-[11px] text-ink-muted hover:border-cobalt hover:text-cobalt md:inline-flex"
+          >
+            {pinned ? "Unpin" : "Pin panel"}
+          </button>
           <button
             type="button"
             onClick={onClose}
@@ -726,6 +780,19 @@ export function ArchitectureStencilsDialog({
             <button
               type="button"
               role="tab"
+              aria-selected={tab === "personal"}
+              onClick={() => setTab("personal")}
+              className={`cursor-pointer rounded-sm px-2.5 py-1 font-mono text-[11px] font-medium transition-colors ${
+                tab === "personal"
+                  ? "bg-cobalt text-white"
+                  : "border border-rule bg-paper text-ink-muted hover:text-ink"
+              }`}
+            >
+              Personal ({personalStencils.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={tab === "patterns"}
               onClick={() => setTab("patterns")}
               className={`cursor-pointer rounded-sm px-2.5 py-1 font-mono text-[11px] font-medium transition-colors ${
@@ -745,7 +812,9 @@ export function ArchitectureStencilsDialog({
             placeholder={
               tab === "blocks"
                 ? "Filter blocks (Redis, Queue, DB)…"
-                : "Filter patterns (Outbox, DLQ, Cache)…"
+                : tab === "patterns"
+                  ? "Filter patterns (Outbox, DLQ, Cache)…"
+                  : "Search personal blocks…"
             }
             autoFocus
             className="h-8 min-w-[180px] flex-1 rounded-sm border border-rule-strong bg-paper px-2.5 text-xs text-ink placeholder:text-ink-soft focus:border-cobalt focus:outline-none"
@@ -778,7 +847,7 @@ export function ArchitectureStencilsDialog({
               </div>
             )}
           </div>
-        ) : (
+        ) : tab === "patterns" ? (
           <div className="grid grid-cols-1 gap-2.5 overflow-y-auto p-4 sm:grid-cols-2">
             {filteredPatterns.map((pattern) => (
               <button
@@ -816,6 +885,49 @@ export function ArchitectureStencilsDialog({
                 No matching patterns.
               </div>
             )}
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
+            <p className="text-xs leading-relaxed text-ink-muted">
+              Personal blocks are saved in this browser and can be reused on your boards.
+            </p>
+            <div className="mt-3 flex gap-2">
+              <input
+                value={personalName}
+                onChange={(event) => setPersonalName(event.target.value)}
+                maxLength={60}
+                aria-label="Reusable block name"
+                placeholder="Name this selection"
+                className="min-w-0 flex-1 rounded-sm border border-rule-strong bg-paper px-2.5 py-2 text-xs text-ink focus:border-cobalt focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={!selectedElements.length || !personalName.trim()}
+                onClick={handleSaveSelection}
+                className="rounded-sm bg-cobalt px-3 text-xs font-medium text-white hover:bg-cobalt-deep disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Save
+              </button>
+            </div>
+            <p className="mt-1 font-mono text-[10px] text-ink-subtle">
+              {selectedElements.length ? `${selectedElements.length} selected object${selectedElements.length === 1 ? "" : "s"}` : "Select objects on the canvas first"}
+            </p>
+            {saveError && <p role="alert" className="mt-2 text-xs text-red-700">{saveError}</p>}
+            <div className="mt-4 grid gap-2">
+              {personalStencils.filter((item) => !query.trim() || item.name.toLowerCase().includes(query.trim().toLowerCase())).map((stencil) => (
+                <div key={stencil.id} className="flex items-center gap-2 rounded-sm border border-rule bg-paper/75 p-2.5">
+                  <button
+                    type="button"
+                    onClick={() => { onInsertPersonalStencil(stencil); onClose(); }}
+                    className="min-w-0 flex-1 cursor-pointer truncate text-left text-xs font-medium text-ink hover:text-cobalt"
+                  >
+                    {stencil.name} <span className="font-mono text-[10px] text-ink-subtle">· {stencil.elements.length} objects</span>
+                  </button>
+                  <button type="button" aria-label={`Remove ${stencil.name} from personal library`} onClick={() => handleRemovePersonalStencil(stencil.id)} className="cursor-pointer rounded-xs px-2 py-1 text-xs text-ink-subtle hover:bg-sheet hover:text-red-700">×</button>
+                </div>
+              ))}
+              {personalStencils.length === 0 && <p className="py-5 text-center text-xs text-ink-subtle">Your personal library is empty.</p>}
+            </div>
           </div>
         )}
       </div>

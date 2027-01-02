@@ -145,6 +145,7 @@ export function PublishedViewerClient({ slug }: { slug: string }) {
       key={`${slug}-${initialStepFromUrl ?? "full"}`}
       elements={state.snapshot.elements}
       steps={state.snapshot.steps}
+      canvasBackground={state.snapshot.canvasBackground}
       mode="view"
       syncStepUrl
       initialWalkthroughActive={

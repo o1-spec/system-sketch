@@ -1,4 +1,4 @@
-import type { GuidedStep, WhiteboardElement } from "@/types/whiteboard";
+import type { CanvasBackground, GuidedStep, WhiteboardElement } from "@/types/whiteboard";
 
 export type BoardAccessRole = "owner" | "editor" | "viewer";
 
@@ -14,6 +14,7 @@ export interface CloudBoardRecord {
   id: string;
   ownerId: string;
   title: string;
+  canvasBackground: CanvasBackground;
   elements: WhiteboardElement[];
   steps: GuidedStep[];
   revision: number;
@@ -31,6 +32,7 @@ export interface CloudBoardRecord {
 export interface PublishedBoardSnapshot {
   slug: string;
   title: string;
+  canvasBackground: CanvasBackground;
   elements: WhiteboardElement[];
   steps: GuidedStep[];
   publishedRevision: number;

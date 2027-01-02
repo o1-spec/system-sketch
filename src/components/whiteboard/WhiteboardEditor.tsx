@@ -12,7 +12,11 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { animate, AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { createUserJourneySampleBoard } from "@/data/sample-whiteboard";
+import type { CanvasBackground } from "@/types/whiteboard";
+import { CANVAS_BACKGROUNDS, getCanvasBackgroundColor } from "@/lib/canvas-background";
+import { instantiatePersonalStencil, type PersonalStencil } from "@/lib/personal-stencil-library";
 import {
   createBoard,
   getBoard,
@@ -123,7 +127,7 @@ import { useWhiteboardHistory, type BoardState } from "./useWhiteboardHistory";
 
 type CloudSaveStatus = "saved" | "saving" | "failed" | "conflict";
 
-const EMPTY_BOARD: BoardState = { elements: [], steps: [] };
+const EMPTY_BOARD: BoardState = { canvasBackground: "paper", elements: [], steps: [] };
 
 type ResizeHandle = "nw" | "ne" | "se" | "sw";
 
@@ -491,6 +495,9 @@ export function WhiteboardEditor({
   const [commandOpen, setCommandOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [stencilsOpen, setStencilsOpen] = useState(false);
+  const [stencilsPinned, setStencilsPinned] = useState(false);
+  const [backgroundMenuOpen, setBackgroundMenuOpen] = useState(false);
+  const [clearBoardConfirmOpen, setClearBoardConfirmOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [checkpointsOpen, setCheckpointsOpen] = useState(false);
@@ -560,6 +567,7 @@ export function WhiteboardEditor({
   }, [camera]);
 
   useEffect(() => {
+    if (!isHydrated) return;
     const el = canvasRef.current;
     if (!el) return;
     const update = () => {
@@ -572,6 +580,21 @@ export function WhiteboardEditor({
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
+  }, [isHydrated]);
+
+  useEffect(() => {
+    // Read the persisted dock preference after hydration to keep SSR markup stable.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setStencilsPinned(window.localStorage.getItem("ss_wb_stencils_pinned_v1") === "1");
+  }, []);
+
+  const handlePinStencils = useCallback((pinned: boolean) => {
+    setStencilsPinned(pinned);
+    try {
+      window.localStorage.setItem("ss_wb_stencils_pinned_v1", pinned ? "1" : "0");
+    } catch {
+      // Pinning remains active for this editor session if storage is unavailable.
+    }
   }, []);
 
   const animateCameraTo = useCallback(
@@ -626,6 +649,7 @@ export function WhiteboardEditor({
     (title: string, state: BoardState) =>
       JSON.stringify({
         title: title.trim() || "Untitled Board",
+        canvasBackground: state.canvasBackground,
         elements: state.elements,
         steps: state.steps,
       }),
@@ -652,7 +676,7 @@ export function WhiteboardEditor({
         setBoardMissing(false);
         setBoardTitle(record.title);
         boardCreatedAtRef.current = record.createdAt;
-        reset({ elements: record.elements, steps: record.steps });
+        reset({ canvasBackground: record.canvasBackground ?? "paper", elements: record.elements, steps: record.steps });
 
         if (record.elements.length > 0) {
           const bounds = getSelectionBounds(record.elements);
@@ -712,6 +736,7 @@ export function WhiteboardEditor({
         setPublishedRevision(cloud.publishedRevision);
         boardCreatedAtRef.current = cloud.createdAt;
         lastSavedSignatureRef.current = makeSignature(cloud.title, {
+          canvasBackground: cloud.canvasBackground ?? "paper",
           elements: cloud.elements,
           steps: cloud.steps,
         });
@@ -719,7 +744,7 @@ export function WhiteboardEditor({
         const pending = readPendingCloudEdit(boardId);
         if (pending) {
           setBoardTitle(pending.title);
-          reset({ elements: pending.elements, steps: pending.steps });
+          reset({ canvasBackground: pending.canvasBackground ?? cloud.canvasBackground ?? "paper", elements: pending.elements, steps: pending.steps });
           if (pending.baseRevision !== cloud.revision) {
             setConflictInfo({
               serverRevision: cloud.revision,
@@ -738,7 +763,7 @@ export function WhiteboardEditor({
           }
         } else {
           setBoardTitle(cloud.title);
-          reset({ elements: cloud.elements, steps: cloud.steps });
+          reset({ canvasBackground: cloud.canvasBackground ?? "paper", elements: cloud.elements, steps: cloud.steps });
           setCloudSaveStatus("saved");
           const bounds = getSelectionBounds(cloud.elements);
           if (bounds) {
@@ -797,8 +822,9 @@ export function WhiteboardEditor({
         setPublicSlug(latest.publicSlug);
         setPublishedRevision(latest.publishedRevision);
         setBoardTitle(latest.title);
-        reset({ elements: latest.elements, steps: latest.steps });
+        reset({ canvasBackground: latest.canvasBackground ?? "paper", elements: latest.elements, steps: latest.steps });
         lastSavedSignatureRef.current = makeSignature(latest.title, {
+          canvasBackground: latest.canvasBackground ?? "paper",
           elements: latest.elements,
           steps: latest.steps,
         });
@@ -851,6 +877,7 @@ export function WhiteboardEditor({
       boardId,
       baseRevision: cloudRevisionRef.current,
       title: currentTitle,
+      canvasBackground: currentBoard.canvasBackground,
       elements: currentBoard.elements,
       steps: currentBoard.steps,
       savedAt: new Date().toISOString(),
@@ -863,6 +890,7 @@ export function WhiteboardEditor({
         body: JSON.stringify({
           expectedRevision: cloudRevisionRef.current,
           title: currentTitle,
+          canvasBackground: currentBoard.canvasBackground,
           elements: currentBoard.elements,
           steps: currentBoard.steps,
         }),
@@ -945,6 +973,7 @@ export function WhiteboardEditor({
         version: 1,
         id: boardId,
         title: boardTitle.trim() || "Untitled Board",
+        canvasBackground: board.canvasBackground,
         elements: board.elements,
         steps: board.steps,
         createdAt: boardCreatedAtRef.current,
@@ -962,6 +991,7 @@ export function WhiteboardEditor({
       boardId,
       baseRevision: cloudRevisionRef.current,
       title: boardTitle.trim() || "Untitled Board",
+      canvasBackground: board.canvasBackground,
       elements: board.elements,
       steps: board.steps,
       savedAt: new Date().toISOString(),
@@ -994,6 +1024,7 @@ export function WhiteboardEditor({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: copyTitle,
+          canvasBackground: boardRef.current.canvasBackground,
           elements: boardRef.current.elements,
           steps: boardRef.current.steps,
         }),
@@ -1029,8 +1060,9 @@ export function WhiteboardEditor({
       setPublicSlug(cloud.publicSlug);
       setPublishedRevision(cloud.publishedRevision);
       setBoardTitle(cloud.title);
-      reset({ elements: cloud.elements, steps: cloud.steps });
+      reset({ canvasBackground: cloud.canvasBackground ?? "paper", elements: cloud.elements, steps: cloud.steps });
       lastSavedSignatureRef.current = makeSignature(cloud.title, {
+        canvasBackground: cloud.canvasBackground ?? "paper",
         elements: cloud.elements,
         steps: cloud.steps,
       });
@@ -1107,6 +1139,7 @@ export function WhiteboardEditor({
       version: 1,
       id: boardId,
       title: boardTitleRef.current.trim() || "Untitled Board",
+      canvasBackground: boardRef.current.canvasBackground,
       elements: boardRef.current.elements,
       steps: boardRef.current.steps,
       createdAt: boardCreatedAtRef.current,
@@ -1122,6 +1155,7 @@ export function WhiteboardEditor({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title: boardTitleRef.current.trim() || "Untitled Board",
+        canvasBackground: boardRef.current.canvasBackground,
         elements: boardRef.current.elements,
         steps: boardRef.current.steps,
         sourceLocalId: boardId,
@@ -1361,7 +1395,7 @@ export function WhiteboardEditor({
 
   const handleLoadSampleBoard = useCallback(() => {
     const sample = createUserJourneySampleBoard();
-    commit(() => sample);
+    commit(() => ({ ...sample, canvasBackground: boardRef.current.canvasBackground }));
     setSelectedIds(new Set());
     setDraftFrameRect(null);
     setActiveAuthorStepId(sample.steps[0]?.id ?? null);
@@ -1373,11 +1407,18 @@ export function WhiteboardEditor({
   }, [commit, fitRectToView]);
 
   const handleClearBoard = useCallback(() => {
-    commit(() => EMPTY_BOARD);
+    commit((prev) => ({ ...prev, elements: [], steps: [] }));
     setSelectedIds(new Set());
     setDraftFrameRect(null);
     setActiveAuthorStepId(null);
     setIsPreviewing(false);
+    setToastMessage("Board cleared · Cmd/Ctrl+Z to undo");
+  }, [commit]);
+
+  const handleSetCanvasBackground = useCallback((canvasBackground: CanvasBackground) => {
+    commit((prev) => ({ ...prev, canvasBackground }));
+    setBackgroundMenuOpen(false);
+    setToastMessage("Canvas background updated");
   }, [commit]);
 
   const duplicateSelected = useCallback(() => {
@@ -2981,6 +3022,20 @@ export function WhiteboardEditor({
     [commit]
   );
 
+  const handleInsertPersonalStencil = useCallback((stencil: PersonalStencil) => {
+    const cam = cameraRef.current;
+    const rect = canvasRef.current?.getBoundingClientRect();
+    const cx = rect ? (rect.width / 2 - cam.x) / cam.zoom : 320;
+    const cy = rect ? (rect.height / 2 - cam.y) / cam.zoom : 200;
+    const elements = instantiatePersonalStencil(stencil, cx, cy);
+    if (!elements.length) return;
+    const ids = new Set(elements.map((element) => element.id));
+    commit((prev) => ({ ...prev, elements: [...prev.elements, ...elements] }));
+    setSelectedIds(ids);
+    setTool("select");
+    setToastMessage(`Inserted ${stencil.name}`);
+  }, [commit]);
+
   const handleCopyAsMermaid = useCallback(async () => {
     const code = exportBoardToMermaid(boardRef.current.elements);
     if (!code) {
@@ -3251,6 +3306,7 @@ export function WhiteboardEditor({
   const handleRestoreCheckpoint = useCallback(
     (cp: BoardCheckpoint) => {
       commit(() => ({
+        canvasBackground: boardRef.current.canvasBackground,
         elements: JSON.parse(JSON.stringify(cp.elements)) as WhiteboardElement[],
         steps: JSON.parse(JSON.stringify(cp.steps)) as GuidedStep[],
       }));
@@ -3517,6 +3573,13 @@ export function WhiteboardEditor({
         onSelect: handleFitToContent,
       },
       {
+        id: "clear-board",
+        section: "Edit",
+        label: "Clear board…",
+        keywords: "reset canvas remove all undo",
+        onSelect: () => setClearBoardConfirmOpen(true),
+      },
+      {
         id: "view-theme",
         section: "View",
         label: darkCanvas ? "Switch to Light Mode" : "Switch to Dark Mode",
@@ -3545,7 +3608,10 @@ export function WhiteboardEditor({
           const ok = await downloadBoardPng(
             boardRef.current.elements,
             boardTitleRef.current,
-            darkCanvas
+            darkCanvas,
+            2,
+            false,
+            getCanvasBackgroundColor(boardRef.current.canvasBackground, darkCanvas)
           );
           setToastMessage(ok ? "Exported PNG (2×)" : "PNG export failed");
         },
@@ -3558,7 +3624,9 @@ export function WhiteboardEditor({
           downloadBoardSvg(
             boardRef.current.elements,
             boardTitleRef.current,
-            darkCanvas
+            darkCanvas,
+            false,
+            getCanvasBackgroundColor(boardRef.current.canvasBackground, darkCanvas)
           );
           setToastMessage("Exported SVG");
         },
@@ -3742,6 +3810,7 @@ export function WhiteboardEditor({
       <BoardReader
         elements={board.elements}
         steps={board.steps}
+        canvasBackground={board.canvasBackground}
         mode="preview"
         initialWalkthroughActive={board.steps.length > 0}
         initialStepIndex={previewStepIndex}
@@ -4317,7 +4386,7 @@ export function WhiteboardEditor({
               y="0"
               width={viewport.width}
               height={viewport.height}
-              fill={darkCanvas ? "#141413" : "#FCFBF8"}
+              fill={getCanvasBackgroundColor(board.canvasBackground, darkCanvas)}
             />
             <rect
               x="0"
@@ -5421,6 +5490,38 @@ export function WhiteboardEditor({
               >
                 Fit
               </button>
+              <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-rule-strong" />
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setBackgroundMenuOpen((open) => !open)}
+                  aria-label="Canvas background"
+                  aria-expanded={backgroundMenuOpen}
+                  title={`Canvas background: ${CANVAS_BACKGROUNDS.find((background) => background.id === board.canvasBackground)?.name ?? "Drafting paper"}`}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-xs px-2 text-[10.5px] text-ink-muted hover:bg-sheet hover:text-ink"
+                >
+                  <span className="h-3.5 w-3.5 rounded-[4px] border border-rule-strong" style={{ backgroundColor: getCanvasBackgroundColor(board.canvasBackground, darkCanvas) }} />
+                  <span className="hidden sm:inline">{CANVAS_BACKGROUNDS.find((background) => background.id === board.canvasBackground)?.name ?? "Drafting paper"}</span>
+                </button>
+                {backgroundMenuOpen && (
+                  <div className="absolute bottom-full left-0 z-30 mb-2 w-48 rounded-sm border border-rule-strong bg-sheet p-2 shadow-lg" role="radiogroup" aria-label="Choose canvas background">
+                    <p className="px-1 pb-1.5 font-mono text-[10px] uppercase tracking-wide text-ink-subtle">Canvas background</p>
+                    {CANVAS_BACKGROUNDS.map((background) => (
+                      <button
+                        key={background.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={board.canvasBackground === background.id}
+                        onClick={() => handleSetCanvasBackground(background.id)}
+                        className="flex w-full items-center gap-2 rounded-xs px-2 py-1.5 text-left text-xs text-ink hover:bg-paper"
+                      >
+                        <span className={`h-4 w-4 rounded-[4px] border ${board.canvasBackground === background.id ? "border-cobalt ring-1 ring-cobalt" : "border-rule-strong"}`} style={{ backgroundColor: getCanvasBackgroundColor(background.id, darkCanvas) }} />
+                        {background.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <span aria-hidden="true" className="mx-0.5 hidden h-4 w-px bg-rule-strong sm:block" />
               <button
                 type="button"
@@ -5475,6 +5576,22 @@ export function WhiteboardEditor({
           </div>
 
         </div>
+
+        {!isPreviewing && (
+          <ArchitectureStencilsDialog
+            open={stencilsOpen || stencilsPinned}
+            pinned={stencilsPinned}
+            onClose={() => {
+              setStencilsOpen(false);
+              if (stencilsPinned) handlePinStencils(false);
+            }}
+            onPinnedChange={handlePinStencils}
+            onInsertStencil={handleInsertStencil}
+            onInsertPattern={handleInsertPattern}
+            onInsertPersonalStencil={handleInsertPersonalStencil}
+            selectedElements={selectedElements}
+          />
+        )}
 
         {guidedOpen && (
           <div
@@ -5803,7 +5920,7 @@ export function WhiteboardEditor({
               {board.elements.length > 0 && (
                 <button
                   type="button"
-                  onClick={handleClearBoard}
+                  onClick={() => setClearBoardConfirmOpen(true)}
                   className="cursor-pointer hover:text-ink"
                 >
                   Clear sheet
@@ -5947,6 +6064,7 @@ export function WhiteboardEditor({
         onImportLocalAndPublish={handleImportLocalAndPublish}
         elements={board.elements}
         steps={board.steps}
+        canvasBackground={board.canvasBackground}
         onToast={(msg) => setToastMessage(msg)}
         onClose={() => setShareOpen(false)}
       />
@@ -5957,15 +6075,9 @@ export function WhiteboardEditor({
         title={boardTitle}
         elements={board.elements}
         steps={board.steps}
+        canvasBackground={board.canvasBackground}
         darkMode={darkCanvas}
         onToast={(msg) => setToastMessage(msg)}
-      />
-
-      <ArchitectureStencilsDialog
-        open={stencilsOpen}
-        onClose={() => setStencilsOpen(false)}
-        onInsertStencil={handleInsertStencil}
-        onInsertPattern={handleInsertPattern}
       />
 
       <CommandPaletteModal
@@ -5977,6 +6089,21 @@ export function WhiteboardEditor({
       <ShortcutsHelpModal
         open={shortcutsOpen}
         onClose={() => setShortcutsOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={clearBoardConfirmOpen}
+        eyebrow="Clear board"
+        title="Clear this board?"
+        description={`This removes ${board.elements.length} object${board.elements.length === 1 ? "" : "s"} and ${board.steps.length} Guided View step${board.steps.length === 1 ? "" : "s"}. You can restore everything with Undo right after clearing.`}
+        confirmLabel="Clear board"
+        cancelLabel="Keep board"
+        destructive
+        onConfirm={() => {
+          handleClearBoard();
+          setClearBoardConfirmOpen(false);
+        }}
+        onCancel={() => setClearBoardConfirmOpen(false)}
       />
 
       <ToastBanner

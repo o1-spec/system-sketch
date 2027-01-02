@@ -9,7 +9,7 @@ import {
   downloadBoardFile,
   encodeSnapshotToFragment,
 } from "@/lib/snapshot-codec";
-import type { GuidedStep, WhiteboardElement } from "@/types/whiteboard";
+import type { CanvasBackground, GuidedStep, WhiteboardElement } from "@/types/whiteboard";
 
 export interface CloudPublishProps {
   boardId: string;
@@ -32,6 +32,7 @@ interface ShareBoardDialogProps {
   onImportLocalAndPublish?: () => Promise<void>;
   elements: WhiteboardElement[];
   steps: GuidedStep[];
+  canvasBackground: CanvasBackground;
   onToast?: (message: string) => void;
   onClose: () => void;
 }
@@ -50,6 +51,7 @@ export function ShareBoardDialog({
   onImportLocalAndPublish,
   elements,
   steps,
+  canvasBackground,
   onToast,
   onClose,
 }: ShareBoardDialogProps) {
@@ -68,8 +70,8 @@ export function ShareBoardDialog({
 
   const encoded = useMemo(() => {
     if (!open) return null;
-    return encodeSnapshotToFragment(elements, steps);
-  }, [open, elements, steps]);
+    return encodeSnapshotToFragment(elements, steps, canvasBackground);
+  }, [open, elements, steps, canvasBackground]);
 
   const snapshotUrl = useMemo(() => {
     if (!encoded || typeof window === "undefined") return "";
@@ -202,9 +204,10 @@ export function ShareBoardDialog({
     downloadBoardFile(
       elements,
       steps,
-      boardTitle ? toSafeFilename(boardTitle) : undefined
+      boardTitle ? toSafeFilename(boardTitle) : undefined,
+      canvasBackground
     );
-  }, [elements, steps, boardTitle]);
+  }, [elements, steps, boardTitle, canvasBackground]);
 
   if (!open || !encoded) return null;
 
