@@ -30,6 +30,10 @@ import type {
 } from "@/types/whiteboard";
 import { getCanvasBackgroundColor } from "@/lib/canvas-background";
 import {
+  readStoredDarkTheme,
+  THEME_CHANGE_EVENT,
+} from "@/components/ui/ThemeToggle";
+import {
   WhiteboardDefs,
   WhiteboardElementsLayer,
   useWhiteboardIdPrefix,
@@ -79,6 +83,21 @@ export function BoardReader({
   const [scenarioTriggeredStepId, setScenarioTriggeredStepId] = useState<
     string | null
   >(null);
+  const [darkMode, setDarkMode] = useState(false);
+
+  useEffect(() => {
+    // Hydrate reader theme from stored/system preference after mount.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDarkMode(readStoredDarkTheme());
+    const onThemeChange = (event: Event) => {
+      const detail = (event as CustomEvent<{ dark?: boolean }>).detail;
+      setDarkMode(
+        typeof detail?.dark === "boolean" ? detail.dark : readStoredDarkTheme()
+      );
+    };
+    window.addEventListener(THEME_CHANGE_EVENT, onThemeChange);
+    return () => window.removeEventListener(THEME_CHANGE_EVENT, onThemeChange);
+  }, []);
 
   const canvasBoxRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState({ width: 1000, height: 640 });
@@ -605,7 +624,7 @@ export function BoardReader({
             y="0"
             width={viewport.width}
             height={viewport.height}
-            fill={getCanvasBackgroundColor(canvasBackground, false)}
+            fill={getCanvasBackgroundColor(canvasBackground, darkMode)}
           />
           <rect
             x="0"

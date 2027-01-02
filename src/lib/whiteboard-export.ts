@@ -8,6 +8,7 @@ import {
   pointsToSmoothPath,
   resolveArrowEndpoints,
 } from "@/lib/whiteboard-geometry";
+import { getCanvasBackgroundColor } from "@/lib/canvas-background";
 import type {
   CanvasBackground,
   ElementFillColor,
@@ -535,7 +536,10 @@ export function downloadBoardArchive(
   darkMode = false,
   canvasBackground: CanvasBackground = "paper"
 ): void {
-  const { svg } = exportBoardToSvgString(elements, { darkMode });
+  const { svg } = exportBoardToSvgString(elements, {
+    darkMode,
+    backgroundColor: getCanvasBackgroundColor(canvasBackground, darkMode),
+  });
   const mermaid = exportBoardToMermaid(elements);
   const payload = {
     format: "system-sketch-archive",
