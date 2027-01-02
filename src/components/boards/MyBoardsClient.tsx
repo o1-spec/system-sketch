@@ -557,7 +557,7 @@ export function MyBoardsClient() {
             <button
               type="button"
               onClick={handleNewBlankBoard}
-              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm bg-cobalt px-3.5 text-xs font-medium text-white shadow-[0_1px_2px_rgba(27,77,255,0.22)] transition-colors hover:bg-cobalt-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+              className="ss-action inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm bg-cobalt px-3.5 text-xs font-medium text-white shadow-[0_1px_2px_rgba(27,77,255,0.22)] hover:bg-cobalt-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
             >
               <span aria-hidden="true">+</span>
               <span>New board</span>
@@ -569,7 +569,7 @@ export function MyBoardsClient() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1320px] px-4 pt-6 pb-[max(4rem,env(safe-area-inset-bottom))] sm:px-8 sm:pt-8 sm:pb-20">
+      <main className="ss-page-enter mx-auto w-full max-w-[1320px] px-4 pt-6 pb-[max(4rem,env(safe-area-inset-bottom))] sm:px-8 sm:pt-8 sm:pb-20">
         {bannerError && (
           <div
             role="alert"

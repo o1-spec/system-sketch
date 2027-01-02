@@ -144,7 +144,7 @@ export function GalleryHomeClient() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-5 pt-10 pb-20 sm:px-8 sm:pt-12">
+      <main className="ss-page-enter mx-auto max-w-6xl px-5 pt-10 pb-20 sm:px-8 sm:pt-12">
         <div className="max-w-2xl">
           <p className="font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-cobalt">
             Complete Editable Boards · Direct Step Links
@@ -163,7 +163,7 @@ export function GalleryHomeClient() {
           {WORKED_GALLERY_DESIGNS.map((design) => (
             <article
               key={design.id}
-              className="overflow-hidden rounded-lg border border-rule-strong bg-sheet p-5 shadow-[0_1px_2px_rgba(27,26,23,0.04)] transition hover:border-cobalt/70 sm:p-6"
+              className="ss-card overflow-hidden rounded-lg border border-rule-strong bg-sheet p-5 shadow-[0_1px_2px_rgba(27,26,23,0.04)] hover:border-cobalt/70 sm:p-6"
             >
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
                 <div className="lg:col-span-7">
@@ -236,7 +236,7 @@ export function GalleryHomeClient() {
                     <button
                       type="button"
                       onClick={() => handleDuplicateToEditor(design)}
-                      className="inline-flex h-9 cursor-pointer items-center rounded-sm border border-rule-strong bg-paper px-3.5 text-xs font-medium text-ink transition-colors hover:border-cobalt hover:text-cobalt"
+                      className="ss-action inline-flex h-9 cursor-pointer items-center rounded-sm border border-rule-strong bg-paper px-3.5 text-xs font-medium text-ink hover:border-cobalt hover:text-cobalt"
                     >
                       Duplicate &amp; edit
                     </button>

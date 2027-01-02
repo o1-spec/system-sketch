@@ -549,7 +549,7 @@ export function SystemsLabClient() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1380px] px-4 pt-6 pb-[max(3.5rem,env(safe-area-inset-bottom))] sm:px-8 sm:pt-8">
+      <main className="ss-page-enter mx-auto w-full max-w-[1380px] px-4 pt-6 pb-[max(3.5rem,env(safe-area-inset-bottom))] sm:px-8 sm:pt-8">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <p className="font-mono text-[11px] font-medium tracking-[0.12em] text-cobalt uppercase">
@@ -596,7 +596,7 @@ export function SystemsLabClient() {
               <button
                 type="button"
                 onClick={() => setIsPlaying((v) => !v)}
-                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm bg-ink px-3.5 text-xs font-medium text-sheet transition-colors hover:bg-cobalt"
+                className="ss-action inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm bg-ink px-3.5 text-xs font-medium text-sheet hover:bg-cobalt"
               >
                 <span>{isPlaying ? "Pause flow" : "Resume flow"}</span>
               </button>
@@ -604,7 +604,7 @@ export function SystemsLabClient() {
               <button
                 type="button"
                 onClick={handleBurst}
-                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm border border-cobalt/40 bg-cobalt-tint px-3 text-xs font-medium text-cobalt transition-colors hover:bg-cobalt hover:text-white"
+                className="ss-action inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm border border-cobalt/40 bg-cobalt-tint px-3 text-xs font-medium text-cobalt hover:bg-cobalt hover:text-white"
               >
                 <span>Send burst</span>
               </button>

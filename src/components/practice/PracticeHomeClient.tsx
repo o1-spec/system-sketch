@@ -334,7 +334,7 @@ export function PracticeHomeClient() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-5 pt-10 pb-20 sm:px-8 sm:pt-12">
+      <main className="ss-page-enter mx-auto max-w-6xl px-5 pt-10 pb-20 sm:px-8 sm:pt-12">
         <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
           <div className="max-w-2xl">
             <p className="font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-cobalt">

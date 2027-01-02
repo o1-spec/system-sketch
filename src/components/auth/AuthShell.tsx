@@ -294,7 +294,7 @@ export function AuthShell({
           </Link>
         </header>
 
-        <main className="mx-auto my-auto w-full max-w-[392px] py-8 sm:py-10">
+        <main className="ss-page-enter mx-auto my-auto w-full max-w-[392px] py-8 sm:py-10">
           <div
             role="tablist"
             aria-label="Authentication mode"

@@ -154,7 +154,7 @@ export function LandingPageClient() {
               <button
                 type="button"
                 onClick={handlePasteMermaid}
-                className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-sm bg-cobalt px-5 text-sm font-medium text-white shadow-[0_1px_2px_rgba(27,77,255,0.22)] transition-colors hover:bg-cobalt-deep sm:justify-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+                className="ss-action inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-sm bg-cobalt px-5 text-sm font-medium text-white shadow-[0_1px_2px_rgba(27,77,255,0.22)] hover:bg-cobalt-deep sm:justify-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
               >
                 <span>Paste Mermaid, get a walkthrough</span>
                 <span aria-hidden="true" className="font-mono text-xs">
@@ -164,7 +164,7 @@ export function LandingPageClient() {
 
               <Link
                 href="/gallery/viral-url-shortener"
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-sm border border-rule-strong bg-sheet px-4 text-sm font-medium text-ink transition-colors hover:border-cobalt hover:text-cobalt sm:justify-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+                className="ss-action inline-flex min-h-[44px] items-center justify-center gap-2 rounded-sm border border-rule-strong bg-sheet px-4 text-sm font-medium text-ink hover:border-cobalt hover:text-cobalt sm:justify-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
               >
                 <svg
                   width="11"
