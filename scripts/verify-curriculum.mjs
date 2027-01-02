@@ -31,8 +31,11 @@ fs.writeFileSync(
       path.join(root, "src/types/curriculum.ts"),
       path.join(root, "src/types/practice.ts"),
       path.join(root, "src/types/whiteboard.ts"),
+      path.join(root, "src/data/canonical-references.ts"),
+      path.join(root, "src/data/worked-gallery.ts"),
       path.join(root, "src/data/curriculum-*.ts"),
       path.join(root, "src/data/practice-exercises*.ts"),
+      path.join(root, "src/lib/walkthrough-failure-scenarios.ts"),
       path.join(root, "src/lib/whiteboard-geometry.ts"),
       path.join(root, "src/lib/whiteboard-selection-ops.ts"),
       path.join(root, "src/lib/mermaid-to-whiteboard.ts"),
@@ -55,6 +58,16 @@ Module._resolveFilename = function (req, parent, isMain, opts) {
   return origResolve.call(this, req, parent, isMain, opts);
 };
 
+const { CANONICAL_REFERENCES } = require(
+  path.join(outDir, "data/canonical-references.js")
+);
+const { WORKED_GALLERY_DESIGNS } = require(
+  path.join(outDir, "data/worked-gallery.js")
+);
+const {
+  WALKTHROUGH_FAILURE_SCENARIOS,
+  findScenarioAffectedElements,
+} = require(path.join(outDir, "lib/walkthrough-failure-scenarios.js"));
 const { ALL_CURRICULUM_CHALLENGES, getCurriculumChallenge } = require(
   path.join(outDir, "data/curriculum-index.js")
 );
@@ -425,6 +438,92 @@ if (searchParsed.ok) {
   }
   const ungrouped = ungroupElements(dup.nextElements, dup.newSelectedIds);
   assert(ungrouped.filter((e) => dup.newSelectedIds.has(e.id) && e.groupId).length === 0, "Ungroup should clear groupId on selection");
+}
+
+// Verify canonical reference registry & claim-level citations across all 24 challenges
+const canonicalRefs = Object.values(CANONICAL_REFERENCES);
+assert(canonicalRefs.length >= 12, `Expected >= 12 canonical references, got ${canonicalRefs.length}`);
+for (const ref of canonicalRefs) {
+  assert(Boolean(ref.id && ref.title && ref.publisher), `Canonical ref ${ref.id} missing metadata`);
+  assert(Array.isArray(ref.topics) && ref.topics.length >= 2, `Canonical ref ${ref.id} needs >= 2 topics`);
+  assert(typeof ref.url === "string" && ref.url.startsWith("https://"), `Canonical ref ${ref.id} invalid URL: ${ref.url}`);
+}
+for (const ch of ALL_CURRICULUM_CHALLENGES) {
+  for (const chNum of [3, 5, 6]) {
+    const chapter = ch.chapters.find((c) => c.number === chNum);
+    assert(
+      chapter && Array.isArray(chapter.citations) && chapter.citations.length >= 1,
+      `${ch.id} Ch. ${chNum} must include at least 1 claim-level citation`
+    );
+    for (const cit of chapter?.citations ?? []) {
+      assert(cit.claim && cit.claim.length >= 20, `${ch.id} Ch. ${chNum} citation claim too short`);
+      assert(cit.sourceLabel && cit.sourceLabel.length >= 4, `${ch.id} Ch. ${chNum} citation missing sourceLabel`);
+      assert(typeof cit.url === "string" && cit.url.startsWith("https://"), `${ch.id} Ch. ${chNum} citation invalid URL: ${cit.url}`);
+    }
+  }
+}
+
+// Verify the 6 focus challenges have concrete DDL, wire headers, and 3-tier illustrative scale ladders
+const FOCUS_CHALLENGE_IDS = [
+  "url-shortener",
+  "rate-limiter",
+  "payment-integration",
+  "realtime-chat",
+  "auth-sessions",
+  "ride-dispatch",
+];
+for (const focusId of FOCUS_CHALLENGE_IDS) {
+  const ch = getCurriculumChallenge(focusId);
+  assert(Boolean(ch), `Focus challenge ${focusId} must exist`);
+  if (!ch) continue;
+  assert(
+    Array.isArray(ch.contracts.schemaDdl) && ch.contracts.schemaDdl.length >= 2,
+    `${focusId} must define >= 2 schemaDdl entries`
+  );
+  assert(
+    Array.isArray(ch.contracts.wireHeaders) && ch.contracts.wireHeaders.length >= 3,
+    `${focusId} must define >= 3 wireHeaders entries`
+  );
+  assert(
+    Array.isArray(ch.scaleLadder) && ch.scaleLadder.length === 3,
+    `${focusId} must define a 3-tier illustrative scaleLadder`
+  );
+  for (const tier of ch.scaleLadder ?? []) {
+    assert(
+      tier.tier && tier.illustrativeWorkload && tier.architecture && tier.whySwitch,
+      `${focusId} scaleLadder tier "${tier.tier}" missing required fields`
+    );
+  }
+  const nodeIds = new Set(ch.referenceNodes.map((n) => n.id));
+  for (const trace of [ch.normalTrace, ch.failureTrace]) {
+    for (const step of trace.steps) {
+      assert(
+        nodeIds.has(step.nodeId),
+        `${focusId} trace "${trace.id}" references unknown nodeId "${step.nodeId}"`
+      );
+    }
+  }
+}
+
+// Verify all 6 Worked Gallery designs and their attached failure scenarios
+assert(
+  WORKED_GALLERY_DESIGNS.length === 6,
+  `Expected 6 worked gallery designs, got ${WORKED_GALLERY_DESIGNS.length}`
+);
+for (const gd of WORKED_GALLERY_DESIGNS) {
+  assert(gd.elements.length >= 6, `Gallery ${gd.id} needs >= 6 elements`);
+  assert(gd.steps.length >= 4, `Gallery ${gd.id} needs >= 4 steps`);
+  const failSteps = gd.steps.filter((s) => Boolean(s.failureScenarioId));
+  assert(failSteps.length >= 1, `Gallery ${gd.id} must have >= 1 interactive failure step`);
+  for (const fsStep of failSteps) {
+    const scenario = WALKTHROUGH_FAILURE_SCENARIOS[fsStep.failureScenarioId];
+    assert(Boolean(scenario), `Gallery ${gd.id} unknown failureScenarioId: ${fsStep.failureScenarioId}`);
+    const affected = findScenarioAffectedElements(fsStep.failureScenarioId, gd.elements);
+    assert(
+      affected.length >= 1,
+      `Gallery ${gd.id} scenario ${fsStep.failureScenarioId} must match >= 1 diagram element`
+    );
+  }
 }
 
 fs.rmSync(outDir, { recursive: true, force: true });

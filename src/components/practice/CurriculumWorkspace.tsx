@@ -3289,6 +3289,94 @@ export function CurriculumWorkspace({ challenge }: CurriculumWorkspaceProps) {
                       </ul>
                     </div>
                   )}
+                  {currentChapter.number === 3 &&
+                    ((challenge.contracts.schemaDdl && challenge.contracts.schemaDdl.length > 0) ||
+                      (challenge.contracts.wireHeaders && challenge.contracts.wireHeaders.length > 0)) && (
+                      <div className="space-y-2 rounded border border-rule bg-sheet p-2.5">
+                        {challenge.contracts.schemaDdl && challenge.contracts.schemaDdl.length > 0 && (
+                          <div>
+                            <div className="font-mono text-[10px] uppercase text-cobalt">
+                              Authoritative schema &amp; constraints (DDL)
+                            </div>
+                            <div className="mt-1 space-y-1">
+                              {challenge.contracts.schemaDdl.map((ddl) => (
+                                <pre
+                                  key={ddl}
+                                  className="overflow-x-auto whitespace-pre-wrap break-words rounded border border-rule bg-paper px-2 py-1.5 font-mono text-[10px] leading-snug text-ink"
+                                >
+                                  {ddl}
+                                </pre>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {challenge.contracts.wireHeaders && challenge.contracts.wireHeaders.length > 0 && (
+                          <div>
+                            <div className="font-mono text-[10px] uppercase text-ink-subtle">
+                              Wire headers &amp; protocol semantics
+                            </div>
+                            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-ink-muted">
+                              {challenge.contracts.wireHeaders.map((hdr) => (
+                                <li key={hdr}>{hdr}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  {(currentChapter.number === 5 || currentChapter.number === 7) &&
+                    challenge.scaleLadder &&
+                    challenge.scaleLadder.length > 0 && (
+                      <div className="rounded border border-rule bg-sheet p-2.5">
+                        <div className="font-mono text-[10px] uppercase text-cobalt">
+                          Illustrative scale ladder (scenario inputs, not universal thresholds)
+                        </div>
+                        <div className="mt-1.5 space-y-1.5">
+                          {challenge.scaleLadder.map((tier) => (
+                            <div
+                              key={tier.tier}
+                              className="rounded border border-rule bg-paper p-2 text-[11px]"
+                            >
+                              <div className="flex flex-wrap items-baseline justify-between gap-1">
+                                <span className="font-semibold text-ink">{tier.tier}</span>
+                                <span className="font-mono text-[10px] text-cobalt">
+                                  {tier.illustrativeWorkload}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 text-ink">{tier.architecture}</p>
+                              <p className="mt-0.5 text-ink-muted">
+                                <span className="font-mono text-[10px] uppercase text-ink-subtle">
+                                  Why switch:{" "}
+                                </span>
+                                {tier.whySwitch}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  {currentChapter.citations && currentChapter.citations.length > 0 && (
+                    <div className="rounded border border-rule bg-sheet p-2">
+                      <div className="font-mono text-[10px] uppercase text-ink-subtle">
+                        Grounded references
+                      </div>
+                      <ul className="mt-1.5 space-y-1.5 text-[11px] leading-snug">
+                        {currentChapter.citations.map((cit) => (
+                          <li key={`${cit.url}-${cit.claim}`} className="text-ink-muted">
+                            <span>{cit.claim} </span>
+                            <a
+                              href={cit.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="font-mono text-[10px] text-cobalt hover:underline"
+                            >
+                              [{cit.sourceLabel} ↗]
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <p className="mt-1.5 text-ink-muted">

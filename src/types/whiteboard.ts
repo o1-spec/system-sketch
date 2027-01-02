@@ -163,7 +163,9 @@ export type WhiteboardElement =
 export type StepFailureScenarioId =
   | "redis-outage"
   | "duplicate-webhook"
-  | "hot-partition";
+  | "hot-partition"
+  | "rate-limit-store-outage"
+  | "session-revocation-lag";
 
 export interface GuidedStep {
   id: string;

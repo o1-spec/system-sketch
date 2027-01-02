@@ -46,6 +46,15 @@ export const FOUNDATIONS_CURRICULUM: CurriculumChallenge[] = [
         { name: "Create link", method: "POST", path: "/v1/links", request: '{ "targetUrl": "https://...", "expiresAt": null }', response: '201 { "code": "aB3x9K", "shortUrl": "https://s.io/aB3x9K" }' },
         { name: "Resolve link", method: "GET", path: "/{code}", request: "GET /aB3x9K", response: "302 Location: https://... (or 404 / 410 Gone)" },
       ],
+      schemaDdl: [
+        "CREATE TABLE short_links (short_code VARCHAR(12) PRIMARY KEY, target_url TEXT NOT NULL, owner_id UUID NOT NULL, status TEXT NOT NULL CHECK (status IN ('active','expired','disabled')), expires_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT now());",
+        "CREATE INDEX idx_short_links_owner_created ON short_links (owner_id, created_at DESC);",
+      ],
+      wireHeaders: [
+        "302 Found + Location: <target_url> + Cache-Control: private, max-age=60 (preserves click telemetry & fast disable)",
+        "301 Moved Permanently + Cache-Control: public, max-age=86400 (offloads CDN/browser when target is immutable)",
+        "Idempotency-Key on POST /v1/links to avoid duplicate short codes on client retry",
+      ],
       identifiers: ["short_code (UNIQUE primary key)", "owner_id"],
       states: ["active", "expired", "disabled"],
       transitions: ["active → expired (TTL elapsed)", "active → disabled (abuse/owner delete)"],
@@ -56,6 +65,26 @@ export const FOUNDATIONS_CURRICULUM: CurriculumChallenge[] = [
         { id: "direct-db", label: "Let all 1,160 concurrent misses query the primary database directly" },
       ],
     },
+    scaleLadder: [
+      {
+        tier: "Small illustrative workload",
+        illustrativeWorkload: "~50 redirects/s steady, uniform key distribution",
+        architecture: "Single Link Service + primary SQL database with B-tree primary key on short_code.",
+        whySwitch: "No cache invalidation or extra cluster ops needed while primary DB CPU stays low.",
+      },
+      {
+        tier: "Viral-spike exercise workload",
+        illustrativeWorkload: "160 req/s steady, 1,160 req/s single hot-key burst",
+        architecture: "Add Redis hot-link cache + in-process Miss Coalescer (singleflight) in front of Link DB.",
+        whySwitch: "One expired viral key would send 1,160 concurrent misses to the primary DB and exhaust its connection pool.",
+      },
+      {
+        tier: "Multi-region read-heavy workload",
+        illustrativeWorkload: "50,000+ redirects/s globally with strict p95 < 30 ms",
+        architecture: "Edge CDN/PoP caching for immutable links + regional Redis replicas + async read replicas.",
+        whySwitch: "Cross-region round trips dominate latency; edge caching absorbs reads near visitors while writes still route to the primary region.",
+      },
+    ],
     deepDiveConstraint: {
       title: "Hot-key expiration stampede",
       prompt: "A viral link's cache entry expires while 1,160 req/s arrive. Predict what happens to Link Database and add request coalescing or fallback protection.",
@@ -78,7 +107,8 @@ export const FOUNDATIONS_CURRICULUM: CurriculumChallenge[] = [
       ],
     },
     boundaries: [
-      { id: "b-sys", label: "URL Shortener System Boundary", x: 186, y: 20, width: 614, height: 320, tone: "cobalt" },
+      { id: "b-sys", label: "URL Shortener VPC Boundary", x: 186, y: 20, width: 614, height: 320, tone: "cobalt" },
+      { id: "b-us-data", label: "Data & Cache Tier (Primary + Failover)", x: 566, y: 32, width: 204, height: 294, tone: "teal", deploymentOnly: true },
     ],
     referenceNodes: [
       { id: "visitors", label: "Visitors", role: "ACTOR", kind: "actor", owner: "External", external: true, layer: "context", x: 18, y: 64, width: 138, height: 64 },
@@ -177,6 +207,15 @@ export const FOUNDATIONS_CURRICULUM: CurriculumChallenge[] = [
         { name: "Check admission", method: "POST", path: "/internal/v1/admit", request: '{ "tenantId": "t_42", "route": "POST /orders", "cost": 1 }', response: '200 { "allowed": true, "remaining": 19, "retryAfterMs": 0 }' },
         { name: "Client throttled", method: "HTTP", path: "429 Too Many Requests", request: "Any API request over quota", response: "429 Retry-After: 2; X-RateLimit-Remaining: 0" },
       ],
+      schemaDdl: [
+        "CREATE TABLE rate_limit_policies (tenant_id TEXT NOT NULL, route_key TEXT NOT NULL, refill_per_sec INT NOT NULL, burst_capacity INT NOT NULL, outage_policy TEXT NOT NULL CHECK (outage_policy IN ('fail-open','fail-closed','local-fallback')), PRIMARY KEY (tenant_id, route_key));",
+        "-- Redis key per bucket: rl:{tenant_id}:{route_key} -> HASH { tokens, last_refill_ms } updated atomically via EVALSHA Lua script",
+      ],
+      wireHeaders: [
+        "429 Too Many Requests + Retry-After: <seconds> (RFC 6585 standard backoff hint)",
+        "X-RateLimit-Limit / X-RateLimit-Remaining / X-RateLimit-Reset on admitted & throttled responses",
+        "Strict internal RPC timeout (e.g. 5 ms) on gateway -> bucket store so store stalls trigger outage policy cleanly",
+      ],
       identifiers: ["tenant_id + route_key", "last_refill_ms"],
       states: ["admitted", "throttled", "fallback-local"],
       transitions: ["bucket refill → consume 1 token → admitted | throttled"],
@@ -187,6 +226,26 @@ export const FOUNDATIONS_CURRICULUM: CurriculumChallenge[] = [
         { id: "two-calls", label: "Separate GET then SET calls are fine because gateways rarely overlap" },
       ],
     },
+    scaleLadder: [
+      {
+        tier: "Single-gateway illustrative workload",
+        illustrativeWorkload: "~500 req/s through 1–2 stateless gateways",
+        architecture: "In-process token bucket per gateway with conservative per-instance share of tenant quota.",
+        whySwitch: "Zero external network hops or Redis dependency when approximate enforcement is acceptable.",
+      },
+      {
+        tier: "Multi-gateway exercise workload",
+        illustrativeWorkload: "10+ gateways, 50,000 admission checks/s across shared tenants",
+        architecture: "Shared Redis cluster running atomic Lua token-bucket scripts + per-route outage policy.",
+        whySwitch: "Local counters drift across 10 gateways and allow 10× burst over-admission unless state is coordinated atomically.",
+      },
+      {
+        tier: "Hot-tenant global workload",
+        illustrativeWorkload: "500,000+ checks/s with one hot tenant saturating a single Redis shard",
+        architecture: "Local token batch leasing (gateways lease N tokens at a time) + sharded regional Redis pools.",
+        whySwitch: "A single Redis key becomes a CPU bottleneck; leasing batches cuts round-trips by 10–50× at the cost of small bounded burst skew.",
+      },
+    ],
     deepDiveConstraint: {
       title: "Limiter store outage & hot tenant",
       prompt: "The shared Tenant Bucket Store becomes unreachable for 30s while a hot tenant hammers 10 gateways. Define outage behaviour per route and local token leasing.",
@@ -209,7 +268,8 @@ export const FOUNDATIONS_CURRICULUM: CurriculumChallenge[] = [
       ],
     },
     boundaries: [
-      { id: "b-rl", label: "Rate Limiter & API Boundary", x: 186, y: 20, width: 614, height: 320, tone: "cobalt" },
+      { id: "b-rl", label: "Rate Limiter & API VPC Boundary", x: 186, y: 20, width: 614, height: 320, tone: "cobalt" },
+      { id: "b-rl-edge", label: "Edge Gateway Fleet (Local Fallback)", x: 196, y: 114, width: 162, height: 100, tone: "amber", deploymentOnly: true },
     ],
     referenceNodes: [
       { id: "tenants", label: "Tenant clients", role: "ACTOR", kind: "actor", owner: "External", external: true, layer: "context", x: 18, y: 130, width: 138, height: 68 },

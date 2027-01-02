@@ -171,6 +171,15 @@ export const CORE_REST_CURRICULUM: CurriculumChallenge[] = [
         { name: "Update GPS", method: "POST", path: "/v1/drivers/location", request: '{ "driverId": "d_7", "lat": 37.77, "lng": -122.41, "ts": 17000001 }', response: "202 Accepted" },
         { name: "Request ride", method: "POST", path: "/v1/rides", request: '{ "riderId": "r_2", "pickup": [37.77, -122.41] }', response: '201 { "tripId": "t_88", "driverId": "d_7", "status": "offered" }' },
       ],
+      schemaDdl: [
+        "CREATE TABLE driver_assignments (driver_id UUID PRIMARY KEY, active_trip_id UUID, status TEXT NOT NULL CHECK (status IN ('available','offered','on_trip')), version BIGINT NOT NULL DEFAULT 0, offer_expires_at TIMESTAMPTZ);",
+        "CREATE TABLE trips (trip_id UUID PRIMARY KEY, rider_id UUID NOT NULL, driver_id UUID, idempotency_key UUID NOT NULL UNIQUE, state TEXT NOT NULL CHECK (state IN ('searching','offered','accepted','expired','rematched')), created_at TIMESTAMPTZ NOT NULL DEFAULT now());",
+      ],
+      wireHeaders: [
+        "Idempotency-Key: <uuid> on POST /v1/rides so flaky mobile retries never create duplicate trip searches",
+        "Client GPS timestamp (ts) validated against freshness TTL (e.g. <= 5s) before indexing driver availability",
+        "Conditional claim: UPDATE driver_assignments SET status='offered', version=version+1 WHERE driver_id=$1 AND status='available' AND version=$2",
+      ],
       identifiers: ["driver_id", "trip_id", "h3_cell_id"],
       states: ["searching", "offered", "accepted", "expired", "rematched"],
       transitions: ["searching → offered (atomic driver claim) → accepted | expired → rematched"],
@@ -181,6 +190,26 @@ export const CORE_REST_CURRICULUM: CurriculumChallenge[] = [
         { id: "same-sql", label: "Writing 25,000 GPS rows/s to the primary SQL table is cleaner" },
       ],
     },
+    scaleLadder: [
+      {
+        tier: "Single-city illustrative workload",
+        illustrativeWorkload: "~1,000 GPS pings/s, 15 ride requests/s",
+        architecture: "PostGIS spatial index + single Matching Service + Postgres row lock on driver_assignments.",
+        whySwitch: "One database handles both spatial lookup and atomic claims until high-frequency GPS writes starve transactional claims.",
+      },
+      {
+        tier: "Rush-hour exercise workload",
+        illustrativeWorkload: "25,000 GPS pings/s + 320 rush-hour ride requests/s",
+        architecture: "Location Stream → in-memory H3 Geo Index (with strict 5s freshness TTL) separated from transactional Trip & Assignment DB.",
+        whySwitch: "Ephemeral GPS churn (25k/s) is separated from durable ACID driver claims (320/s) so matching stays fast and double-booking stays impossible.",
+      },
+      {
+        tier: "Multi-metro surge workload",
+        illustrativeWorkload: "250,000+ GPS pings/s across metros with stadium/airport hot cells",
+        architecture: "Region/city-partitioned Geo Index shards + batched candidate ranking + offer-queue backpressure per hot H3 cell.",
+        whySwitch: "Partitioning by city isolates surge storms while bounding candidate search radius prevents O(N²) dispatch latency spikes.",
+      },
+    ],
     deepDiveConstraint: {
       title: "6s GPS lag & concurrent driver claims",
       prompt: "Rush hour hits 320 rides/s while GPS updates arrive 6s late. Tighten Geo Index freshness TTL and enforce atomic assignment claims.",
@@ -201,7 +230,9 @@ export const CORE_REST_CURRICULUM: CurriculumChallenge[] = [
       ],
     },
     boundaries: [
-      { id: "b-rd", label: "Ride Dispatch System Boundary", x: 170, y: 20, width: 630, height: 320, tone: "cobalt" },
+      { id: "b-rd", label: "Ride Dispatch VPC Boundary", x: 170, y: 20, width: 630, height: 320, tone: "cobalt" },
+      { id: "b-rd-geo", label: "High-Frequency Ephemeral Geo Pipeline", x: 178, y: 34, width: 504, height: 86, tone: "teal", deploymentOnly: true },
+      { id: "b-rd-txn", label: "Transactional Assignment & Dispatch Path", x: 178, y: 138, width: 516, height: 192, tone: "amber", deploymentOnly: true },
     ],
     referenceNodes: [
       { id: "drivers", label: "Drivers", role: "ACTOR", kind: "actor", owner: "External", external: true, layer: "context", x: 14, y: 46, width: 132, height: 62 },

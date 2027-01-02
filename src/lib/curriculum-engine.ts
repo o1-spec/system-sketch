@@ -692,8 +692,38 @@ export function exportCurriculumMarkdown(
       (s, i) => `${i + 1}. **${s.title}** (${s.timing ?? "step"}): ${s.detail}`
     ),
     "",
-    "## Primary Sources",
+    "## Primary Sources & Claim Citations",
+    ...(challenge.contracts.schemaDdl && challenge.contracts.schemaDdl.length > 0
+      ? [
+          "### Reference Schema & Constraints (DDL)",
+          ...challenge.contracts.schemaDdl.map((ddl) => `\`\`\`sql\n${ddl}\n\`\`\``),
+          "",
+        ]
+      : []),
+    ...(challenge.contracts.wireHeaders && challenge.contracts.wireHeaders.length > 0
+      ? [
+          "### Wire Headers & Protocol Semantics",
+          ...challenge.contracts.wireHeaders.map((h) => `- ${h}`),
+          "",
+        ]
+      : []),
+    ...(challenge.scaleLadder && challenge.scaleLadder.length > 0
+      ? [
+          "### Illustrative Scale Ladder (Scenario Inputs)",
+          ...challenge.scaleLadder.map(
+            (t) =>
+              `- **${t.tier}** (${t.illustrativeWorkload}): ${t.architecture} _Why switch:_ ${t.whySwitch}`
+          ),
+          "",
+        ]
+      : []),
     ...challenge.sources.map((s) => `- [${s.label}](${s.url})`),
+    ...challenge.chapters.flatMap((ch) =>
+      (ch.citations ?? []).map(
+        (cit) =>
+          `- **Ch. ${ch.number} (${ch.shortTitle})**: ${cit.claim} — [${cit.sourceLabel}](${cit.url})`
+      )
+    ),
     "",
   ];
 

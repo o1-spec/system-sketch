@@ -3,13 +3,17 @@ import type {
   CurriculumBoundary,
   CurriculumChallenge,
   CurriculumChapterContent,
+  CurriculumChapterNumber,
+  CurriculumClaimCitation,
   CurriculumContractSpec,
   CurriculumEdge,
   CurriculumNode,
+  CurriculumScaleTier,
   CurriculumTier,
   CurriculumTrace,
   CurriculumWorkloadSpec,
 } from "@/types/curriculum";
+import { getChapterClaimCitations } from "@/data/canonical-references";
 
 export interface RawChallengeSpec {
   number: number;
@@ -31,6 +35,7 @@ export interface RawChallengeSpec {
   clarifyingQAs: ClarifyingQA[];
   workload: CurriculumWorkloadSpec;
   contracts: CurriculumContractSpec;
+  scaleLadder?: CurriculumScaleTier[];
   deepDiveConstraint: {
     title: string;
     prompt: string;
@@ -54,6 +59,9 @@ export interface RawChallengeSpec {
   followUpQuestion: string;
   followUpModelAnswer: string;
   definitions: { term: string; meaning: string }[];
+  chapterCitations?: Partial<
+    Record<CurriculumChapterNumber, CurriculumClaimCitation[]>
+  >;
 }
 
 export function buildCurriculumChallenge(
@@ -261,6 +269,22 @@ export function buildCurriculumChallenge(
     },
   ];
 
+  const chaptersWithCitations: CurriculumChapterContent[] = chapters.map(
+    (ch) => {
+      const override = spec.chapterCitations?.[ch.number];
+      const citations =
+        override && override.length > 0
+          ? override
+          : getChapterClaimCitations(spec.id, ch.number, {
+              primaryInvariant,
+              deepDiveTitle: spec.deepDiveConstraint.title,
+              incidentTitle: spec.incident.title,
+              challengeSources: spec.sources,
+            });
+      return citations.length > 0 ? { ...ch, citations } : ch;
+    }
+  );
+
   return {
     number: spec.number,
     id: spec.id,
@@ -278,6 +302,7 @@ export function buildCurriculumChallenge(
     clarifyingQAs: spec.clarifyingQAs,
     workload: spec.workload,
     contracts: spec.contracts,
+    ...(spec.scaleLadder ? { scaleLadder: spec.scaleLadder } : {}),
     deepDiveConstraint: spec.deepDiveConstraint,
     incident: spec.incident,
     boundaries: spec.boundaries,
@@ -287,6 +312,6 @@ export function buildCurriculumChallenge(
     referenceEdges: spec.referenceEdges,
     normalTrace: spec.normalTrace,
     failureTrace: spec.failureTrace,
-    chapters,
+    chapters: chaptersWithCitations,
   };
 }

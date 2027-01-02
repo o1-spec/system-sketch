@@ -96,6 +96,50 @@ export const WALKTHROUGH_FAILURE_SCENARIOS: Record<
     ],
     badgeText: "HOT SPOT",
   },
+  "rate-limit-store-outage": {
+    id: "rate-limit-store-outage",
+    label: "Redis Quota Store Outage",
+    triggerLabel: "Simulate Redis store outage",
+    resetLabel: "Restore quota store",
+    normalMetrics: [
+      { label: "Checks", value: "50k/s" },
+      { label: "Check p99", value: "2.1 ms" },
+      { label: "Fallback", value: "0%" },
+      { label: "429s", value: "1.2%" },
+    ],
+    failureMetrics: [
+      { label: "Store timeout", value: "5 ms cap", alert: true },
+      { label: "Reads", value: "Local fallback" },
+      { label: "Billing APIs", value: "Fail-closed", alert: true },
+      { label: "429s", value: "8.4%", alert: true },
+    ],
+    explanation:
+      "The shared Redis bucket store times out after 5 ms. Gateways apply per-route outage policy—bounded local token buckets on normal APIs and fail-closed on sensitive writes—preventing a limiter outage from stalling upstreams.",
+    matchKeywords: ["redis", "bucket", "quota", "gateway", "lua"],
+    badgeText: "FALLBACK",
+  },
+  "session-revocation-lag": {
+    id: "session-revocation-lag",
+    label: "Password Change & Token Replay",
+    triggerLabel: "Replay revoked session",
+    resetLabel: "Reset replay",
+    normalMetrics: [
+      { label: "Active devices", value: "5" },
+      { label: "Check p95", value: "4 ms" },
+      { label: "Revoked hits", value: "0" },
+      { label: "Auth state", value: "Valid" },
+    ],
+    failureMetrics: [
+      { label: "Cred version", value: "v2 (bumped)", alert: true },
+      { label: "Online check", value: "401 Blocked", alert: true },
+      { label: "Stateless JWT", value: "≤5m lag trade-off" },
+      { label: "Audit log", value: "Recorded" },
+    ],
+    explanation:
+      "Device 1 changes the password while Device 2 replays an older token. Immediate revocation succeeds because Protected API performs an online check against authoritative session state; purely stateless short-lived tokens avoid that check but leave a bounded revocation delay.",
+    matchKeywords: ["session", "auth", "revocation", "protected", "audit"],
+    badgeText: "REVOKED",
+  },
 };
 
 export const FAILURE_SCENARIO_OPTIONS: WalkthroughFailureScenario[] =

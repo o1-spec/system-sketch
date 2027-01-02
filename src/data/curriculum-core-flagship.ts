@@ -49,6 +49,15 @@ export const CORE_FLAGSHIP_CURRICULUM: CurriculumChallenge[] = [
         { name: "Send message", method: "WS/POST", path: "/v1/conversations/{id}/messages", request: '{ "clientMessageId": "cm_77", "body": "On my way" }', response: '201 { "messageId": "90124", "cursor": 90124 }' },
         { name: "Fetch history", method: "GET", path: "/v1/conversations/{id}/messages?after=90100&limit=50", request: "Cursor + limit", response: '200 { "messages": [...], "nextCursor": 90124 }' },
       ],
+      schemaDdl: [
+        "CREATE TABLE messages (conversation_id UUID NOT NULL, seq BIGINT NOT NULL, message_id UUID NOT NULL UNIQUE, sender_id UUID NOT NULL, client_message_id UUID NOT NULL, body TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (conversation_id, seq), UNIQUE (conversation_id, sender_id, client_message_id));",
+        "CREATE TABLE conversation_members (conversation_id UUID NOT NULL, user_id UUID NOT NULL, last_read_seq BIGINT NOT NULL DEFAULT 0, PRIMARY KEY (conversation_id, user_id));",
+      ],
+      wireHeaders: [
+        "clientMessageId (UUID v4) in send frame for idempotent retry across gateway reconnects",
+        "after=<last_seen_seq>&limit=50 on GET history for bounded cursor catch-up (never unbounded offset)",
+        "Exponential backoff + full jitter on WebSocket reconnect handshake after gateway drop",
+      ],
       identifiers: ["conversation_id", "client_message_id (dedupe)", "canonical message_id / cursor"],
       states: ["accepted", "persisted", "delivered", "read"],
       transitions: ["accepted → persisted (sync) → delivered (WS fan-out) → read"],
@@ -59,6 +68,26 @@ export const CORE_FLAGSHIP_CURRICULUM: CurriculumChallenge[] = [
         { id: "insert-new", label: "Insert a new message row because it arrived on a different gateway" },
       ],
     },
+    scaleLadder: [
+      {
+        tier: "Small illustrative workload",
+        illustrativeWorkload: "~200 sends/s, < 10k concurrent sockets",
+        architecture: "2 WebSocket app servers + Redis Pub/Sub + single primary Postgres message store.",
+        whySwitch: "Simple fan-out and single-DB ordering keep ops overhead minimal before reconnect storms or partition hot spots emerge.",
+      },
+      {
+        tier: "Reconnect-storm exercise workload",
+        illustrativeWorkload: "4,630 peak sends/s across stateful gateway fleet + group fan-out",
+        architecture: "Separate WebSocket Gateways, Connection Registry, durable Delivery Events log, Delivery Workers, and cursor History API.",
+        whySwitch: "Decoupling socket management from durable writes prevents gateway restarts from dropping messages or overwhelming the store.",
+      },
+      {
+        tier: "Multi-million socket workload",
+        illustrativeWorkload: "100,000+ sends/s with partitioned message stores and global presence",
+        architecture: "Shard Message Store by conversation_id + regional gateway edge PoPs + priority shedding for typing/presence.",
+        whySwitch: "Single-node write throughput saturates; conversation-keyed sharding preserves per-room sequence monotonicity while scaling horizontally.",
+      },
+    ],
     deepDiveConstraint: {
       title: "Reconnect storm & lost ACK retries",
       prompt: "Drop the sender ACK after a durable write, then restart a WebSocket gateway during a reconnect surge. Keep history reads bounded and avoid duplicates.",
@@ -81,7 +110,8 @@ export const CORE_FLAGSHIP_CURRICULUM: CurriculumChallenge[] = [
       ],
     },
     boundaries: [
-      { id: "b-ch", label: "Messaging System Boundary", x: 170, y: 20, width: 472, height: 320, tone: "cobalt" },
+      { id: "b-ch", label: "Messaging VPC Boundary", x: 170, y: 20, width: 472, height: 320, tone: "cobalt" },
+      { id: "b-ch-state", label: "Durable Storage & Async Fan-Out Tier", x: 178, y: 148, width: 456, height: 184, tone: "teal", deploymentOnly: true },
     ],
     referenceNodes: [
       { id: "sender", label: "Sender client", role: "ACTOR", kind: "client", owner: "Client", external: true, layer: "context", x: 14, y: 54, width: 132, height: 64 },
@@ -449,6 +479,17 @@ export const CORE_FLAGSHIP_CURRICULUM: CurriculumChallenge[] = [
         { name: "Payment status", method: "GET", path: "/orders/o-1/payment", request: "GET /orders/o-1/payment", response: '200 { "orderId": "o-1", "state": "paid", "attemptId": "att_1" }' },
         { name: "Webhook intake", method: "POST", path: "/webhooks/provider", request: 'Headers: X-Signature; Body: { "eventId": "evt_9", "attemptId": "att_1", "status": "succeeded" }', response: '200 { "received": true }' },
       ],
+      schemaDdl: [
+        "CREATE TABLE payment_attempts (attempt_id UUID PRIMARY KEY, order_id UUID NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, amount_cents INT NOT NULL, currency CHAR(3) NOT NULL, state TEXT NOT NULL CHECK (state IN ('pending','authorized','paid','failed','expired')), UNIQUE (order_id, idempotency_key));",
+        "CREATE UNIQUE INDEX idx_one_paid_attempt_per_order ON payment_attempts (order_id) WHERE state = 'paid';",
+        "CREATE TABLE webhook_inbox (provider TEXT NOT NULL, provider_event_id TEXT NOT NULL, payload JSONB NOT NULL, received_at TIMESTAMPTZ NOT NULL DEFAULT now(), processed_at TIMESTAMPTZ, PRIMARY KEY (provider, provider_event_id));",
+        "CREATE TABLE payment_outbox (event_id UUID PRIMARY KEY, order_id UUID NOT NULL, event_type TEXT NOT NULL, dispatched_at TIMESTAMPTZ, attempts INT NOT NULL DEFAULT 0);",
+      ],
+      wireHeaders: [
+        "Idempotency-Key: <uuid> on POST /orders/{id}/checkout (409 Conflict if reused with mismatched payload hash)",
+        "X-Signature + timestamp tolerance window (e.g. <= 5 min) on POST /webhooks/provider to prevent replay/forgery",
+        "200 OK returned to PSP only after durable commit into webhook_inbox",
+      ],
       identifiers: ["order_id", "attempt_id", "provider_event_id (dedupe)", "idempotency_key"],
       states: ["pending", "authorized", "paid", "failed", "expired"],
       transitions: ["pending → paid | failed | expired", "paid is terminal (one paid transition per order)"],
@@ -459,6 +500,26 @@ export const CORE_FLAGSHIP_CURRICULUM: CurriculumChallenge[] = [
         { id: "ignore-diff", label: "Silently return the old checkout URL with the wrong amount" },
       ],
     },
+    scaleLadder: [
+      {
+        tier: "Early launch illustrative workload",
+        illustrativeWorkload: "~5 checkouts/s, single PSP",
+        architecture: "Payment Service + Postgres (attempts + webhook_inbox + outbox in one DB) + cron reconciliation job.",
+        whySwitch: "Single ACID database handles transactional outbox and partial unique index without operating a separate message broker.",
+      },
+      {
+        tier: "Outage-resilient exercise workload",
+        illustrativeWorkload: "40–100 checkouts/s with 20% duplicate webhooks & downstream outages",
+        architecture: "Dedicated Webhook Intake, Payment DB inbox/outbox, Payment Worker with backoff + DLQ, and Reconciliation Job.",
+        whySwitch: "Decoupling webhook acknowledgement from Order Service availability prevents lost confirmations when downstream services return 5xx.",
+      },
+      {
+        tier: "Multi-PSP high-throughput workload",
+        illustrativeWorkload: "2,000+ checkouts/s across multiple payment providers and regions",
+        architecture: "CDC/Debezium outbox relay to partitioned Kafka topics + per-PSP adapter workers + double-entry ledger service.",
+        whySwitch: "Polling outbox tables creates DB contention at high write rates; log-based CDC streams events without lock contention.",
+      },
+    ],
     deepDiveConstraint: {
       title: "Duplicate webhooks & Order Service outage",
       prompt: "The provider succeeds, delivers the webhook twice, and Order Service returns 500s for 20 simulated seconds. Add durable inbox/outbox + reconciliation.",
@@ -481,7 +542,8 @@ export const CORE_FLAGSHIP_CURRICULUM: CurriculumChallenge[] = [
       ],
     },
     boundaries: [
-      { id: "b-py", label: "Food Delivery Platform Boundary", x: 170, y: 18, width: 468, height: 326, tone: "cobalt" },
+      { id: "b-py", label: "Payment Platform VPC Boundary", x: 170, y: 18, width: 468, height: 326, tone: "cobalt" },
+      { id: "b-py-async", label: "Async Webhook & Reconciliation Pipeline", x: 444, y: 34, width: 184, height: 298, tone: "amber", deploymentOnly: true },
     ],
     referenceNodes: [
       { id: "customer", label: "Customer app", role: "CLIENT", kind: "client", owner: "Mobile", external: true, layer: "context", x: 14, y: 46, width: 134, height: 64 },
@@ -585,6 +647,16 @@ export const CORE_FLAGSHIP_CURRICULUM: CurriculumChallenge[] = [
         { name: "Sign in", method: "POST", path: "/api/auth/login", request: '{ "email": "ada@example.com", "password": "***" }', response: "200 Set-Cookie: ss_session=<jwt>; HttpOnly; Secure; SameSite=Lax" },
         { name: "Change password", method: "POST", path: "/api/auth/password", request: '{ "currentPassword": "***", "newPassword": "***" }', response: '200 { "ok": true, "revokedCount": 4 }' },
       ],
+      schemaDdl: [
+        "CREATE TABLE app_users (id UUID PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, credential_version INT NOT NULL DEFAULT 1, updated_at TIMESTAMPTZ NOT NULL DEFAULT now());",
+        "CREATE TABLE auth_sessions (session_id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES app_users(id), credential_version INT NOT NULL, family_id UUID NOT NULL, expires_at TIMESTAMPTZ NOT NULL, revoked_at TIMESTAMPTZ);",
+        "CREATE INDEX idx_auth_sessions_user_active ON auth_sessions (user_id) WHERE revoked_at IS NULL;",
+      ],
+      wireHeaders: [
+        "Set-Cookie: ss_session=...; HttpOnly; Secure; SameSite=Lax; Path=/ (blocks JS token theft)",
+        "Origin / CSRF validation on all state-changing auth & session routes",
+        "Cache-Control: no-store, max-age=0 on /api/auth/* responses so proxies never cache session state",
+      ],
       identifiers: ["user_id", "session_id (jti)", "credential_version"],
       states: ["active", "rotated", "revoked", "expired"],
       transitions: ["active → revoked (logout or password change)", "active → rotated (refresh)"],
@@ -595,6 +667,26 @@ export const CORE_FLAGSHIP_CURRICULUM: CurriculumChallenge[] = [
         { id: "stateless-jwt", label: "Issue a new stateless JWT without checking the session table" },
       ],
     },
+    scaleLadder: [
+      {
+        tier: "Small illustrative workload",
+        illustrativeWorkload: "~100 auth ops/s, single region",
+        architecture: "Opaque session ID in HttpOnly cookie backed directly by primary Postgres auth_sessions table.",
+        whySwitch: "Every request checks authoritative state with sub-5 ms indexed lookup — immediate revocation with zero token-drift complexity.",
+      },
+      {
+        tier: "Multi-device exercise workload",
+        illustrativeWorkload: "1,736 peak auth ops/s across web + mobile devices",
+        architecture: "Signed session token + online check against authoritative Session Store (or write-through revocation cache) + isolated CPU-bound password-hashing pool.",
+        whySwitch: "Immediate revocation still requires an online check against shared session/revocation state; isolating bcrypt/Argon2 workers stops sign-in spikes from starving session checks.",
+      },
+      {
+        tier: "Global low-latency workload",
+        illustrativeWorkload: "50,000+ protected API checks/s across regions",
+        architecture: "Short-lived signed access tokens (e.g. 5–10 min) verified locally at edge + online check on refresh & high-risk actions (billing, password change) + replicated revocation list.",
+        whySwitch: "Local JWT verification removes per-request cross-region DB dependency, trading a bounded revocation delay on low-risk reads while keeping strict online checks on sensitive mutations.",
+      },
+    ],
     deepDiveConstraint: {
       title: "Concurrent refresh vs password change & stale replicas",
       prompt: "Five sessions are active. Device 1 changes the password while Device 2 refreshes and a read replica lags. Enforce immediate revocation.",
@@ -617,7 +709,8 @@ export const CORE_FLAGSHIP_CURRICULUM: CurriculumChallenge[] = [
       ],
     },
     boundaries: [
-      { id: "b-au", label: "Application Auth Boundary", x: 184, y: 20, width: 616, height: 320, tone: "cobalt" },
+      { id: "b-au", label: "Application Auth VPC Boundary", x: 184, y: 20, width: 616, height: 320, tone: "cobalt" },
+      { id: "b-au-authz", label: "Authoritative Session & Security Audit Tier", x: 592, y: 118, width: 200, height: 204, tone: "teal", deploymentOnly: true },
     ],
     referenceNodes: [
       { id: "device", label: "User device", role: "BROWSER / APP", kind: "client", owner: "User", external: true, layer: "context", x: 18, y: 132, width: 136, height: 66 },

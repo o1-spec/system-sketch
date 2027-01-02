@@ -92,6 +92,13 @@ export interface CurriculumWorkloadSpec {
   designImpact: string;
 }
 
+export interface CurriculumScaleTier {
+  tier: string;
+  illustrativeWorkload: string;
+  architecture: string;
+  whySwitch: string;
+}
+
 export interface CurriculumContractSpec {
   dataOwners: string[];
   endpoints: {
@@ -101,12 +108,21 @@ export interface CurriculumContractSpec {
     request: string;
     response: string;
   }[];
+  schemaDdl?: string[];
+  wireHeaders?: string[];
   identifiers: string[];
   states: string[];
   transitions: string[];
   invariants: string[];
   keyQuestion: string;
   keyQuestionOptions: { id: string; label: string; recommended?: boolean }[];
+}
+
+export interface CurriculumClaimCitation {
+  refId?: string;
+  claim: string;
+  sourceLabel: string;
+  url: string;
 }
 
 export interface CurriculumChapterContent {
@@ -122,6 +138,7 @@ export interface CurriculumChapterContent {
   whyItWorks: string;
   whenSimplerIsValid: string;
   acceptableAlternatives: string[];
+  citations?: CurriculumClaimCitation[];
   advancedFollowUp: string;
   advancedModelAnswer: string;
 }
@@ -146,6 +163,7 @@ export interface CurriculumChallenge {
   clarifyingQAs: ClarifyingQA[];
   workload: CurriculumWorkloadSpec;
   contracts: CurriculumContractSpec;
+  scaleLadder?: CurriculumScaleTier[];
   deepDiveConstraint: {
     title: string;
     prompt: string;
