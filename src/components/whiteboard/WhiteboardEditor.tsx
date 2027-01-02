@@ -356,12 +356,14 @@ interface WhiteboardEditorProps {
   boardId: string;
   storageMode?: "local" | "cloud";
   initialOpenPublish?: boolean;
+  initialOpenMermaid?: boolean;
 }
 
 export function WhiteboardEditor({
   boardId,
   storageMode = "local",
   initialOpenPublish = false,
+  initialOpenMermaid = false,
 }: WhiteboardEditorProps) {
   const router = useRouter();
   const prefersReducedMotion = Boolean(useReducedMotion());
@@ -431,7 +433,7 @@ export function WhiteboardEditor({
     top: number;
     right: number;
   } | null>(null);
-  const [mermaidOpen, setMermaidOpen] = useState(false);
+  const [mermaidOpen, setMermaidOpen] = useState(initialOpenMermaid);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [toolLocked, setToolLocked] = useState(false);
   const [darkCanvas, setDarkCanvas] = useState(false);

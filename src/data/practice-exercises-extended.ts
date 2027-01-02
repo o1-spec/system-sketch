@@ -103,7 +103,7 @@ export const EXTENDED_PRACTICE_EXERCISES: PracticeExercise[] = [
     brief:
       "During evening rush hour, 320 ride requests/sec compete for nearby drivers while mobile networks delay driver GPS updates by up to 6 seconds (t=10–22s). In the starter design, Geo Index accepts stale driver coordinates up to 30 seconds old and Assignment Store has no atomic lock—leading to double-booked drivers and stale dispatches. Tighten Geo Index freshness TTL and enable atomic assignment locking.",
     sourceLabel: "Uber Engineering · Uber Tech Stack & Dispatch",
-    sourceUrl: "https://www.uber.com/ug/en/blog/uber-tech-stack-part-two/",
+    sourceUrl: "https://www.uber.com/blog/uber-tech-stack-part-two/",
     constraints: [
       "Zero double-assigned drivers across the 34s rush-hour window",
       "Stale driver matches must remain <= 2.0%",

@@ -10,7 +10,14 @@ import {
   useState,
 } from "react";
 import { animate, AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { computeCameraForRect } from "@/lib/whiteboard-geometry";
+import {
+  computeCameraForRect,
+  getElementBounds,
+} from "@/lib/whiteboard-geometry";
+import {
+  findScenarioAffectedElements,
+  WALKTHROUGH_FAILURE_SCENARIOS,
+} from "@/lib/walkthrough-failure-scenarios";
 import type { Camera, GuidedStep, WhiteboardElement } from "@/types/whiteboard";
 import {
   WhiteboardDefs,
@@ -20,6 +27,7 @@ import {
 
 export interface GuidedBoardDemoHandle {
   focusDemo: () => void;
+  triggerFailureDemo: () => void;
 }
 
 interface GuidedBoardDemoProps {
@@ -37,9 +45,30 @@ export const GuidedBoardDemo = forwardRef<
   const canvasBoxRef = useRef<HTMLDivElement | null>(null);
 
   const [stepIndex, setStepIndex] = useState(0);
+  const [scenarioTriggeredStepId, setScenarioTriggeredStepId] = useState<
+    string | null
+  >(null);
   const [viewport, setViewport] = useState({ width: 820, height: 460 });
 
   const activeStep = steps[Math.min(stepIndex, steps.length - 1)];
+  const activeScenario = activeStep.failureScenarioId
+    ? WALKTHROUGH_FAILURE_SCENARIOS[activeStep.failureScenarioId]
+    : null;
+  const isScenarioActive = Boolean(
+    activeScenario && scenarioTriggeredStepId === activeStep.id
+  );
+  const affectedScenarioElements = useMemo(
+    () =>
+      isScenarioActive && activeScenario
+        ? findScenarioAffectedElements(activeScenario.id, elements)
+        : [],
+    [elements, isScenarioActive, activeScenario]
+  );
+
+  const firstFailureStepIndex = useMemo(
+    () => steps.findIndex((s) => Boolean(s.failureScenarioId)),
+    [steps]
+  );
 
   const targetCamera = useMemo(
     () =>
@@ -121,8 +150,24 @@ export const GuidedBoardDemo = forwardRef<
         }
         setStepIndex((current) => (current + 1) % steps.length);
       },
+      triggerFailureDemo: () => {
+        if (containerRef.current) {
+          containerRef.current.scrollIntoView({
+            behavior: prefersReducedMotion ? "auto" : "smooth",
+            block: "center",
+          });
+        }
+        const targetIdx = firstFailureStepIndex >= 0 ? firstFailureStepIndex : 0;
+        const targetStep = steps[targetIdx];
+        setStepIndex(targetIdx);
+        if (targetStep?.failureScenarioId) {
+          setScenarioTriggeredStepId((prev) =>
+            prev === targetStep.id ? null : targetStep.id
+          );
+        }
+      },
     }),
-    [prefersReducedMotion, steps.length]
+    [prefersReducedMotion, steps, firstFailureStepIndex]
   );
 
   const touchStartXRef = useRef<number | null>(null);
@@ -191,9 +236,35 @@ export const GuidedBoardDemo = forwardRef<
           })}
         </div>
 
-        <span className="font-mono text-[10.5px] tracking-[0.08em] text-ink-subtle uppercase">
-          {stepBadge} / 0{steps.length}
-        </span>
+        <div className="flex items-center gap-2">
+          {firstFailureStepIndex >= 0 && (() => {
+            const failStep = steps[firstFailureStepIndex];
+            const failScenario = failStep.failureScenarioId
+              ? WALKTHROUGH_FAILURE_SCENARIOS[failStep.failureScenarioId]
+              : null;
+            if (!failScenario) return null;
+            const live = scenarioTriggeredStepId === failStep.id && stepIndex === firstFailureStepIndex;
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  setStepIndex(firstFailureStepIndex);
+                  setScenarioTriggeredStepId(live ? null : failStep.id);
+                }}
+                className={`inline-flex min-h-[30px] cursor-pointer items-center gap-1 rounded-sm border px-2.5 py-1 font-mono text-[10.5px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt ${
+                  live
+                    ? "border-[#DC2626] bg-[#DC2626] text-white"
+                    : "border-[#DC2626]/45 bg-[#FEF2F2] text-[#B91C1C] hover:bg-[#DC2626] hover:text-white"
+                }`}
+              >
+                <span>{live ? failScenario.resetLabel : `⚡ ${failScenario.triggerLabel}`}</span>
+              </button>
+            );
+          })()}
+          <span className="font-mono text-[10.5px] tracking-[0.08em] text-ink-subtle uppercase">
+            {stepBadge} / 0{steps.length}
+          </span>
+        </div>
       </div>
 
       <div
@@ -246,6 +317,44 @@ export const GuidedBoardDemo = forwardRef<
               activeFocusRect={activeStep.focus}
               activeStepBadge={stepBadge}
             />
+
+            {isScenarioActive && activeScenario && (
+              <g pointerEvents="none" aria-hidden="true">
+                {affectedScenarioElements.map((el) => {
+                  const b = getElementBounds(el, elements);
+                  return (
+                    <g key={`demo-fail-halo-${el.id}`}>
+                      <rect
+                        x={b.x - 6}
+                        y={b.y - 6}
+                        width={b.width + 12}
+                        height={b.height + 12}
+                        rx="7"
+                        fill="#DC2626"
+                        fillOpacity="0.12"
+                        stroke="#DC2626"
+                        strokeWidth="2.2"
+                        strokeDasharray="6 3"
+                      />
+                      <g transform={`translate(${b.x + b.width - 54}, ${b.y - 12})`}>
+                        <rect width="58" height="16" rx="3" fill="#DC2626" />
+                        <text
+                          x="29"
+                          y="11"
+                          textAnchor="middle"
+                          fill="#FFFFFF"
+                          fontSize="8.5"
+                          fontWeight="700"
+                          className="font-mono select-none"
+                        >
+                          {activeScenario.badgeText}
+                        </text>
+                      </g>
+                    </g>
+                  );
+                })}
+              </g>
+            )}
           </g>
         </svg>
       </div>
@@ -261,12 +370,41 @@ export const GuidedBoardDemo = forwardRef<
                 exit={prefersReducedMotion ? undefined : { opacity: 0, y: -3 }}
                 transition={{ duration: prefersReducedMotion ? 0 : 0.18 }}
               >
-                <p className="font-mono text-[11px] font-medium tracking-[0.06em] text-cobalt uppercase">
-                  Step {stepIndex + 1} of {steps.length} · {activeStep.title}
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-mono text-[11px] font-medium tracking-[0.06em] text-cobalt uppercase">
+                    Step {stepIndex + 1} of {steps.length} · {activeStep.title}
+                  </p>
+                  {isScenarioActive && activeScenario && (
+                    <span className="rounded-xs bg-[#DC2626] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold tracking-[0.06em] text-white uppercase">
+                      {activeScenario.label} live
+                    </span>
+                  )}
+                </div>
                 <p className="mt-1 text-sm leading-relaxed text-ink sm:text-[15px]">
-                  {activeStep.caption}
+                  {isScenarioActive && activeScenario
+                    ? activeScenario.explanation
+                    : activeStep.caption}
                 </p>
+                {activeScenario && (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    {(isScenarioActive
+                      ? activeScenario.failureMetrics
+                      : activeScenario.normalMetrics
+                    ).map((m) => (
+                      <span
+                        key={m.label}
+                        className={`inline-flex items-center gap-1.5 rounded-xs border px-2 py-0.5 font-mono text-[10.5px] ${
+                          "alert" in m && m.alert
+                            ? "border-[#DC2626]/40 bg-[#FEF2F2] text-[#B91C1C]"
+                            : "border-rule bg-sheet text-ink-muted"
+                        }`}
+                      >
+                        <span className="opacity-75">{m.label}:</span>
+                        <strong className="font-semibold">{m.value}</strong>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </motion.div>
             </AnimatePresence>
           </div>

@@ -105,6 +105,26 @@ for (let i = 0; i < ALL_CURRICULUM_CHALLENGES.length; i += 1) {
   const c = ALL_CURRICULUM_CHALLENGES[i];
   assert(c.number === i + 1, `Challenge ${c.id} number mismatch`);
   assert(c.chapters.length === 7, `${c.id}: expected 7 chapters`);
+  assert(c.sources.length > 0, `${c.id}: no learning sources`);
+  for (const source of c.sources) {
+    assert(source.url.startsWith("https://"), `${c.id}: source must use HTTPS (${source.label})`);
+  }
+  for (const chapter of c.chapters) {
+    assert(chapter.learnerTask.trim().length >= 40, `${c.id} Ch ${chapter.number}: learner task is too short`);
+    assert(chapter.evidenceSaved.trim().length > 0, `${c.id} Ch ${chapter.number}: missing saved evidence`);
+    assert(chapter.referenceAnswer.trim().length > 0, `${c.id} Ch ${chapter.number}: missing worked answer`);
+    assert(chapter.whyItWorks.trim().length > 0, `${c.id} Ch ${chapter.number}: missing rationale`);
+    assert(chapter.whenSimplerIsValid.trim().length > 0, `${c.id} Ch ${chapter.number}: missing simpler-design boundary`);
+    assert(chapter.advancedFollowUp.trim().length > 0, `${c.id} Ch ${chapter.number}: missing follow-up prompt`);
+    assert(chapter.advancedModelAnswer.trim().length > 0, `${c.id} Ch ${chapter.number}: missing follow-up guidance`);
+    assert(chapter.acceptableAlternatives.length > 0, `${c.id} Ch ${chapter.number}: missing acceptable alternatives`);
+  }
+  assert(c.chapters[0].learnerTask.includes("sensitive data"), `${c.id}: scope chapter lacks data-risk prompt`);
+  assert(c.chapters[2].learnerTask.includes("authorization"), `${c.id}: contract chapter lacks authorization prompt`);
+  assert(c.chapters[3].learnerTask.includes("trust boundaries"), `${c.id}: baseline chapter lacks trust-boundary prompt`);
+  assert(c.chapters[5].learnerTask.includes("rollback or reconciliation"), `${c.id}: operation chapter lacks recovery verification`);
+  assert(c.chapters[6].learnerTask.includes("security or privacy"), `${c.id}: defense chapter lacks security/privacy consideration`);
+  assert(!c.chapters.some((chapter) => chapter.whyItWorks.includes("staff-level systems judgement")), `${c.id}: avoid generic seniority claims`);
   assert(c.normalTrace.steps.length >= 3, `${c.id}: normalTrace < 3 steps`);
   assert(c.failureTrace.steps.length >= 3, `${c.id}: failureTrace < 3 steps`);
   assert(c.chapters[4].advancedFollowUp !== c.chapters[6].advancedFollowUp, `${c.id}: Ch 5 and Ch 7 followUp duplicated`);
@@ -413,4 +433,4 @@ if (failures > 0) {
   process.stderr.write(`TESTS FAILED: ${failures}\n`);
   process.exit(1);
 }
-process.stdout.write("ALL TESTS PASSED: 24 challenges, 12 deterministic simulators, anti-gaming evaluator, and flagship E2E verified.\n");
+process.stdout.write("ALL TESTS PASSED: 24 challenges, 7-chapter editorial coverage, source URL format, 12 deterministic simulators, anti-gaming evaluator, and flagship E2E verified.\n");

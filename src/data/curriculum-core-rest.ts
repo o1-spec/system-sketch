@@ -139,7 +139,7 @@ export const CORE_REST_CURRICULUM: CurriculumChallenge[] = [
     roleContext: "Marketplace engineer building low-latency rider-to-driver matching during rush hour.",
     brief: "Match riders with nearby available drivers under rapidly changing GPS locations without stale or double assignments.",
     sources: [
-      { label: "Uber Engineering · Marketplace & Tech Stack", url: "https://www.uber.com/ng/en/blog/uber-tech-stack-part-two/" },
+      { label: "Uber Engineering · Marketplace & Tech Stack", url: "https://www.uber.com/blog/uber-tech-stack-part-two/" },
     ],
     interviewerTurn: {
       question: "Two riders select the same driver after a delayed location update. Trace which assignment wins and how the loser recovers.",

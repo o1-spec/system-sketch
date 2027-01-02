@@ -84,8 +84,8 @@ export function buildCurriculumChallenge(
       shortTitle: "Scope",
       title: "Scope and clarify",
       mockMinutes: 5,
-      learnerTask: `Ask the interviewer clarifying questions for ${spec.title} to uncover hidden constraints, then record functional requirements, non-functional goals, and explicit out-of-scope boundaries.`,
-      evidenceSaved: "Requirements, assumptions, and system boundary",
+      learnerTask: `Clarify who uses ${spec.title}, the core user journey, and the failure or scale constraints that shape it. Record functional requirements, measurable service goals, assumptions, sensitive data or abuse cases that affect the design, and explicit out-of-scope items before drawing components.`,
+      evidenceSaved: "Prioritized requirements, measurable goals, assumptions, risk notes, and system boundary",
       definitions: spec.definitions.slice(0, 2),
       hints: [
         `Probe the key non-functional constraint: ${nfrQA?.question ?? "What latency or durability guarantee is required?"}`,
@@ -94,21 +94,21 @@ export function buildCurriculumChallenge(
       referenceAnswer: spec.clarifyingQAs
         .map((qa) => `${qa.question} → ${qa.requirementUnlocked}`)
         .join(" "),
-      whyItWorks: `Locking down ${nfrQA?.requirementUnlocked ?? spec.skill} before drawing components ensures ${spec.title} protects its primary invariant (${primaryInvariant}) instead of over-building deferred features.`,
+      whyItWorks: `Agreeing on ${nfrQA?.requirementUnlocked ?? spec.skill} first gives the design a testable target. It also makes the boundary explicit: ${primaryInvariant} is a must-preserve property, while deferred features can be revisited when the scope changes.`,
       whenSimplerIsValid: spec.whenSimplerIsValid,
       acceptableAlternatives: [
         `In ${spec.title}, tightening or relaxing the boundary (${boundaryQA?.requirementUnlocked ?? "initial scope"}) is valid when you state the exact user-visible trade-off.`,
         ...spec.acceptableAlternatives.slice(0, 1),
       ],
-      advancedFollowUp: `In ${spec.title}, how would your boundary or consistency model shift if "${nfrQA?.requirementUnlocked ?? primaryInvariant}" became 10× stricter?`,
-      advancedModelAnswer: `Enforcing "${primaryInvariant}" at 10× stricter latency or consistency forces tighter coordination on ${primaryOwner} and shifts the design toward ${spec.whyItWorks}`,
+      advancedFollowUp: `For ${spec.title}, which assumption would you revisit first if ${nfrQA?.requirementUnlocked ?? primaryInvariant} became substantially stricter? Name the user-visible benefit, added cost, and the measurement that would justify the change.`,
+      advancedModelAnswer: `Start with the path that enforces "${primaryInvariant}" in ${primaryOwner}. State the new target and its scope, identify the coordination or capacity cost it introduces, and validate the change with a workload or failure test. A stricter target does not automatically require a particular storage or consistency technology.`,
     },
     {
       number: 2,
       shortTitle: "Quantify",
       title: "Estimate scale",
       mockMinutes: 4,
-      learnerTask: `Work through the illustrative exercise inputs (${spec.workload.inputsSummary.join("; ")}) with units, calculate ${spec.workload.primaryMetricLabel} and ${spec.workload.peakMetricLabel}, and state which architecture choice the numbers force.`,
+      learnerTask: `Treat these as exercise assumptions, not claims about a real company's production system: ${spec.workload.inputsSummary.join("; ")}. Show units and intermediate steps for ${spec.workload.primaryMetricLabel} and ${spec.workload.peakMetricLabel}. Then explain which design decision the estimate supports and what it does not prove.`,
       evidenceSaved: "Calculations and one resulting design decision",
       definitions: [
         {
@@ -123,25 +123,25 @@ export function buildCurriculumChallenge(
       ],
       hints: spec.workload.arithmeticSteps,
       referenceAnswer: `${spec.workload.arithmeticSteps.join(" ")} Design impact: ${spec.workload.designImpact}`,
-      whyItWorks: `Separating ${spec.workload.primaryMetricLabel} (${spec.workload.primaryExpected} ${spec.workload.primaryUnit}) from ${spec.workload.peakMetricLabel} (${spec.workload.peakExpected} ${spec.workload.peakUnit}) directly proves why ${spec.workload.designImpact}`,
+      whyItWorks: `Keeping the average (${spec.workload.primaryExpected} ${spec.workload.primaryUnit}) separate from the peak (${spec.workload.peakExpected} ${spec.workload.peakUnit}) exposes the capacity gap. The estimate supports this decision: ${spec.workload.designImpact} It is a sizing input, not proof that a particular implementation will meet its target; validate that with a representative load test.`,
       whenSimplerIsValid: `If ${spec.workload.peakMetricLabel} stayed 10× lower than ${spec.workload.peakExpected} ${spec.workload.peakUnit}, ${spec.whenSimplerIsValid}`,
       acceptableAlternatives: [
-        `Any arithmetic within ±25% of ${spec.workload.primaryExpected} ${spec.workload.primaryUnit} and ${spec.workload.peakExpected} ${spec.workload.peakUnit} passes when units and peak assumptions are explicit.`,
+        `Different results are reasonable when the learner states a different workload assumption and carries it consistently through the units, arithmetic, capacity estimate, and resulting design choice.`,
       ],
-      advancedFollowUp: `In ${spec.title}, if ${spec.workload.peakMetricLabel} doubles beyond ${spec.workload.peakExpected} ${spec.workload.peakUnit}, which component saturates first: ${spec.deepDiveConstraint.requiredKeywordsOrComponents.join(" or ")}?`,
-      advancedModelAnswer: spec.workload.designImpact,
+      advancedFollowUp: `If ${spec.workload.peakMetricLabel} doubled from the exercise estimate, identify the first likely bottleneck in your proposed design. What metric and load test would confirm it, and what fallback would protect users?`,
+      advancedModelAnswer: `Use the components in this design rather than assuming a universal bottleneck. Compare projected load with measured capacity for each hot-path dependency, then test the likely constraint under the doubled peak. ${spec.workload.designImpact}`,
     },
     {
       number: 3,
       shortTitle: "Contracts",
       title: "Design contracts and data",
       mockMinutes: 7,
-      learnerTask: `Review the data owners (${spec.contracts.dataOwners.join(", ")}), define the API/event payloads and state transitions (${spec.contracts.states.join(" → ")}), and answer the contract design question.`,
-      evidenceSaved: "API examples, event contracts, state model, and invariants",
+      learnerTask: `Review the data owners (${spec.contracts.dataOwners.join(", ")}). Define the API or event payloads, caller authorization, validation, retry behavior, and state transitions (${spec.contracts.states.join(" → ")}). Then answer the contract design question and say which data must be retained or deleted.`,
+      evidenceSaved: "API/event examples, authorization assumptions, state model, retention notes, and invariants",
       definitions: [
         {
           term: "Data Owner",
-          meaning: `Single authoritative writer for a store. Here: ${spec.contracts.dataOwners.join("; ")}.`,
+          meaning: `The component responsible for accepting and validating writes to a particular data set. For this exercise: ${spec.contracts.dataOwners.join("; ")}. A system may still use replicas or multiple stores for other data.`,
         },
         {
           term: "Core Invariant",
@@ -157,20 +157,20 @@ export function buildCurriculumChallenge(
           ? `Primary contract: ${primaryEndpoint.method} ${primaryEndpoint.path} (${primaryEndpoint.request} → ${primaryEndpoint.response}). `
           : ""
       }States: ${spec.contracts.states.join(" → ")}. Invariants: ${spec.contracts.invariants.join("; ")}.`,
-      whyItWorks: `Making ${primaryOwner} enforce ${spec.contracts.identifiers.join(" & ")} turns retries in ${spec.title} into safe no-ops and guarantees: ${primaryInvariant}.`,
+      whyItWorks: `The contract gives ${primaryOwner} enough identity and state to distinguish a retry from a new operation. The implementation should enforce the relevant invariant at the authoritative write boundary: ${primaryInvariant}.`,
       whenSimplerIsValid: `For read-only paths in ${spec.title}, skip heavy idempotency ledgers and reserve strict state-transition guards (${spec.contracts.states.join(" → ")}) for mutating writes.`,
       acceptableAlternatives: [
         `REST, gRPC, or event envelopes are all valid for ${spec.title} provided they carry ${spec.contracts.identifiers.join(", ")} and uphold "${primaryInvariant}".`,
       ],
-      advancedFollowUp: `In ${spec.title}, what should ${primaryEndpoint ? `${primaryEndpoint.method} ${primaryEndpoint.path}` : "your write API"} return if a client reuses an existing identifier (${spec.contracts.identifiers[0] ?? "idempotency key"}) with a conflicting payload or out-of-order state?`,
-      advancedModelAnswer: `Return an explicit 409 Conflict (or reject the invalid transition outside "${spec.contracts.transitions[0] ?? spec.contracts.states.join(" → ")}") so silent corruption never violates "${primaryInvariant}".`,
+      advancedFollowUp: `In ${spec.title}, a client reuses ${spec.contracts.identifiers[0] ?? "an operation identifier"} with a different payload or invalid state transition. What should the contract do, and how will clients distinguish a safe retry from a real conflict?`,
+      advancedModelAnswer: `Define this explicitly for the operation: return the original result for an identical idempotent retry, and reject a conflicting payload or invalid transition with a documented error. Include a stable error code and enough context for safe client recovery. The exact HTTP status is an API choice; preserving "${primaryInvariant}" is the requirement.`,
     },
     {
       number: 4,
       shortTitle: "Baseline",
       title: "Draw the baseline",
       mockMinutes: 12,
-      learnerTask: `Build a working baseline architecture for ${spec.title} on My Board connecting actors, APIs, services, and authoritative stores, then play "${spec.normalTrace.name}".`,
+      learnerTask: `Draw the smallest architecture that satisfies the agreed requirements for ${spec.title}. Label system and trust boundaries, data ownership, and synchronous versus asynchronous calls. Then trace "${spec.normalTrace.name}" and explain what each hop guarantees and what it leaves to another component.`,
       evidenceSaved: "Container diagram and numbered normal-flow trace",
       definitions: [
         {
@@ -181,21 +181,21 @@ export function buildCurriculumChallenge(
       ],
       hints: [
         `Start with ${primaryOwner} and wire the normal path: ${spec.normalTrace.summary}`,
-        "Use solid arrows for synchronous calls and dashed cobalt arrows for asynchronous handoffs.",
+        "Label each connection with the operation and its delivery semantics. Do not imply a durable handoff unless the design actually persists the message or event.",
       ],
       referenceAnswer: spec.referenceSummary,
       whyItWorks: `In the happy path (${spec.normalTrace.name}), ${spec.whyItWorks}`,
       whenSimplerIsValid: spec.whenSimplerIsValid,
       acceptableAlternatives: spec.acceptableAlternatives,
-      advancedFollowUp: `Tracing "${spec.normalTrace.name}" step by step, which synchronous hop becomes the first availability bottleneck if its downstream slows by 10×?`,
-      advancedModelAnswer: `Any synchronous hop on the hot path of ${spec.title} without buffering, coalescing, or bounded timeouts propagates tail latency directly back to callers—setting up the Chapter 5 deep dive (${spec.deepDiveConstraint.title}).`,
+      advancedFollowUp: `During "${spec.normalTrace.name}", one dependency becomes 10× slower. Which user-visible operation is affected first, what timeout or fallback applies, and where would you measure the impact?`,
+      advancedModelAnswer: `Trace the dependency on the synchronous critical path for ${spec.title}; asynchronous work may instead increase lag or backlog. Bound waits, define a user-safe fallback where possible, and monitor the relevant latency or queue-age signal. Then use the Chapter 5 constraint (${spec.deepDiveConstraint.title}) to refine the baseline.`,
     },
     {
       number: 5,
       shortTitle: "Deep-dive",
       title: `Deep-dive: ${spec.deepDiveConstraint.title}`,
       mockMinutes: 8,
-      learnerTask: `${spec.deepDiveConstraint.prompt} Predict what breaks in your baseline before adding deep-dive components and recording the trade-off.`,
+      learnerTask: `${spec.deepDiveConstraint.prompt} First state what the baseline does under this condition. Then add only the components needed to meet the requirement. Explain the new failure modes, access or data exposure concerns, operational burden, and cost trade-offs they introduce.`,
       evidenceSaved: "Revised diagram, prediction, and trade-off note",
       definitions: spec.definitions.slice(-2),
       hints: [
@@ -203,7 +203,7 @@ export function buildCurriculumChallenge(
         `Consider modeling: ${spec.deepDiveConstraint.requiredKeywordsOrComponents.join(", ")}.`,
       ],
       referenceAnswer: `${spec.referenceSummary} Specifically for ${spec.deepDiveConstraint.title}: ${spec.whyItWorks}`,
-      whyItWorks: `Adding ${spec.deepDiveConstraint.requiredKeywordsOrComponents.join(" + ")} directly neutralizes ${spec.deepDiveConstraint.title.toLowerCase()} while preserving "${primaryInvariant}".`,
+      whyItWorks: `The proposed mechanisms (${spec.deepDiveConstraint.requiredKeywordsOrComponents.join(", ")}) address the specific failure pressure in ${spec.deepDiveConstraint.title}. Check that they preserve "${primaryInvariant}" and state their limits; no mechanism removes every failure mode.`,
       whenSimplerIsValid: `Before reaching ${spec.workload.peakExpected} ${spec.workload.peakUnit}, ${spec.whenSimplerIsValid}`,
       acceptableAlternatives: spec.acceptableAlternatives,
       advancedFollowUp: spec.followUpQuestion,
@@ -214,8 +214,8 @@ export function buildCurriculumChallenge(
       shortTitle: "Operate",
       title: "Operate and recover",
       mockMinutes: 5,
-      learnerTask: `Walk through the scripted incident (${spec.incident.title}), predict the outcome, play "${spec.failureTrace.name}", run the outcome check, and choose critical alerts and a recovery plan.`,
-      evidenceSaved: "Failure trace, alerts, and recovery decision",
+      learnerTask: `Walk through "${spec.incident.title}" and identify the first observable divergence from healthy behavior. Play "${spec.failureTrace.name}", select alerts tied to user impact or recovery progress, and describe a safe mitigation, recovery, rollback or reconciliation, and verification step.`,
+      evidenceSaved: "Failure trace, user-impact alerts, mitigation, recovery, and verification plan",
       definitions: [
         {
           term: "First Divergence",
@@ -227,7 +227,7 @@ export function buildCurriculumChallenge(
         `High-signal alerts for this incident: ${criticalAlerts.slice(0, 2).join("; ")}.`,
       ],
       referenceAnswer: `Incident (${spec.incident.title}): ${spec.incident.expectedDivergence} Recovery trace (${spec.failureTrace.name}): ${spec.failureTrace.summary} Monitor: ${criticalAlerts.join("; ")}.`,
-      whyItWorks: `Alerting on ${criticalAlerts.slice(0, 2).join(" and ")} catches "${spec.incident.title}" before users report broken state, while ${spec.failureTrace.summary}`,
+      whyItWorks: `The selected signals (${criticalAlerts.slice(0, 2).join(" and ")}) can reveal the incident and its user impact. Pair detection with a mitigation and a check that confirms recovery; an alert alone does not prevent user-visible failure. ${spec.failureTrace.summary}`,
       whenSimplerIsValid: `An early launch of ${spec.title} can pair structured audit logs with a manual idempotent replay script before automating self-healing workers, as long as "${primaryInvariant}" is still enforced.`,
       acceptableAlternatives: [
         `Any recovery loop that restores "${primaryInvariant}" and exposes ${criticalAlerts[0] ?? "backlog age"} on a dashboard is valid.`,
@@ -242,7 +242,7 @@ export function buildCurriculumChallenge(
       title: "Defend and export",
       mockMinutes: 4,
       learnerTask:
-        "Answer the interviewer follow-up question, score your design on the 0–2 rubric, state what breaks first at 10× scale, and export your complete Design Package.",
+        "Defend one important design decision with evidence from your requirements, estimates, contracts, diagram, and failure exercise. Score the design on the 0–2 rubric, name a security or privacy consideration, a cost or operational limitation, and a plausible alternative, then export your Design Package.",
       evidenceSaved: "Final diagram, API/data sheets, traces, rubric, and review notes",
       definitions: [
         {
@@ -253,11 +253,11 @@ export function buildCurriculumChallenge(
       ],
       hints: spec.interviewerTurn.strongAnswerPoints,
       referenceAnswer: `Strong defense for "${spec.interviewerTurn.question}": ${spec.interviewerTurn.strongAnswerPoints.join(" • ")}`,
-      whyItWorks: `Defending ${spec.title} by linking ${spec.workload.peakExpected} ${spec.workload.peakUnit} scale math, "${primaryInvariant}", and "${spec.incident.title}" recovery shows staff-level systems judgement.`,
+      whyItWorks: `A defensible ${spec.title} design connects the assumed peak (${spec.workload.peakExpected} ${spec.workload.peakUnit}) to a capacity decision, protects "${primaryInvariant}", and explains recovery for "${spec.incident.title}". It should also name what the evidence does not establish.`,
       whenSimplerIsValid: spec.whenSimplerIsValid,
       acceptableAlternatives: spec.acceptableAlternatives,
-      advancedFollowUp: `If ${spec.title} grows 10× beyond ${spec.workload.peakExpected} ${spec.workload.peakUnit} across multiple regions, what is the first architectural assumption you must replace?`,
-      advancedModelAnswer: `At 10× multi-region scale, single-region coordination on ${primaryOwner} becomes the latency and blast-radius bottleneck; partition by tenant/region boundary while explicitly stating any relaxed consistency window for "${primaryInvariant}".`,
+      advancedFollowUp: `If ${spec.title} grows 10× and expands to another region, which assumption in your design becomes questionable first? Explain the user or operational impact, a candidate change, and the consistency or cost trade-off.`,
+      advancedModelAnswer: `Re-evaluate the actual bottlenecks in this design: capacity, cross-region latency, data placement, and failure isolation. A regional partition may help when workload and ownership boundaries support it, but it adds routing and consistency complexity. Choose a change only after identifying the measured constraint and the invariant that must remain true: "${primaryInvariant}".`,
     },
   ];
 
